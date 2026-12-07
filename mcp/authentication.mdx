@@ -77,3 +77,5 @@ service should not be the same token, so that revoking one does not interrupt th
 Every tool is a read operation. There is no write, update or delete capability in the schema, so a
 compromised token exposes query access to licensed map data and to your own territory configuration
 — it cannot change anything.
+
+Rate limits and request logging are scoped to the calling credential. Each token is metered and logged independently, so usage attribution follows the key you issue per agent, per environment or per customer.
