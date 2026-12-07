@@ -3,7 +3,7 @@ title: "Tool reference"
 description: "Arguments, response shapes and error behaviour for every tool the Placematic MCP Server exposes."
 ---
 
-Four tools are available. Each maps to one Placematic Spatial API endpoint. Arguments below are the
+Seven tools are available. Each maps to one Placematic Spatial API endpoint. Arguments below are the
 names the agent uses — they are not always the parameter names on the underlying REST call.
 
 <Note>
@@ -159,6 +159,219 @@ enterprise HERE entitlement and are not exposed.
 
 ---
 
+## `placematic_fuel_prices`
+
+Fuel prices at individual stations within an area, with the product, the price, when it was
+observed, and whether a truck can get in.
+
+<ParamField body="area" type="string" required>
+  The search area. Three forms: `circle:{lat},{lng};r={metres}`,
+  `bbox:{west},{south},{east},{north}`, or `corridor:{flexiblePolyline};r={metres}`.
+</ParamField>
+
+<ParamField body="fuel_type" type="string" default="diesel">
+  One product per call. `diesel`, `diesel_cash`, `truck_diesel`, `truck_diesel_cash`, `regular`,
+  `regular_cash`, `premium`, `premium_cash`.
+</ParamField>
+
+<ParamField body="limit" type="integer" default="10">
+  Stations to return, cheapest first. 1–50.
+</ParamField>
+
+<Warning>
+**Cash and credit are separate products, not a discount field.** `diesel` and `diesel_cash` are two
+different queries against two different price sets. A fleet paying by card and a fleet paying cash
+are not looking at the same number, and neither price implies the other.
+
+**`truck_diesel` is not the product a truck buys.** It is a distinct, thinly populated product code.
+Measured on a 10 km circle in Chicago: `diesel` returned 189 stations, `truck_diesel` returned
+**zero**. An agent that reasons "this is a tractor-trailer, so use truck diesel" gets an empty
+result and concludes there is no fuel in Chicago.
+
+Truck suitability comes from the `accommodates` field on each station, not from the fuel product.
+Query `diesel` and filter on access.
+</Warning>
+
+**Response**
+
+```json
+{
+  "stations": [
+    {
+      "name": "Pilot Travel Center",
+      "brand": "Pilot",
+      "address": "1401 W 79th St, Chicago, IL 60620",
+      "latitude": 41.75021,
+      "longitude": -87.65783,
+      "price": 3.459,
+      "currency": "USD",
+      "unit": "gallon",
+      "product": "diesel (credit)",
+      "accommodates": "large trucks",
+      "observed_at": "2026-12-07T06:12:00Z"
+    }
+  ]
+}
+```
+
+`price` carries **three decimal places**. US pump prices end in nine tenths of a cent and `3.459`
+is not `3.46` — rounding to two decimals before multiplying by tank volume loses real money on a
+fleet-sized order.
+
+`accommodates` is one of `large trucks`, `medium trucks`, `cars only`, or `null` when the upstream
+access data does not describe a vehicle class. `null` means unknown, not unsuitable.
+
+`observed_at` is when the price was reported, not when you called. Prices move during the day and a
+station that reported this morning may be stale by evening.
+
+**Empty result:** an area with no stations selling that product returns an empty `stations` array.
+Before concluding there is no fuel, check whether the query used a thin product code.
+
+**Not available:** sorting by price across several products in one call. One product per call.
+
+---
+
+## `placematic_ev_route`
+
+Road route for an electric vehicle, with charging stops placed against the network, the stations
+named, and energy accounted per leg.
+
+<ParamField body="origin_latitude" type="number" required />
+<ParamField body="origin_longitude" type="number" required />
+<ParamField body="destination_latitude" type="number" required />
+<ParamField body="destination_longitude" type="number" required />
+
+<ParamField body="initial_charge_kwh" type="number" required>
+  Charge in the battery at departure.
+</ParamField>
+
+<ParamField body="vehicle_profile" type="string" default="car">
+  `car` — a passenger EV with a 77 kWh battery, modelled on published consumption, drag and
+  rolling-resistance figures.
+</ParamField>
+
+<Warning>
+**There is a weight ceiling, and it is not documented upstream.** Above roughly 4,200 kg the EV
+consumption model returns `couldNotMatchOrigin` and declines to route — from the same origins that
+route without complaint for a 36,287 kg diesel truck with full dimensions. Declaring the weight
+through truck attributes alongside the EV parameters does not change it.
+
+This is a limit of the upstream consumption model, not of the road network. For anything heavier
+than a large van, `placematic_ev_feasibility` answers the same question arithmetically.
+</Warning>
+
+**Response**
+
+```json
+{
+  "distance_m": 237140,
+  "duration_s": 11280,
+  "energy_used_kwh": 147.4,
+  "charging_stops": [
+    {
+      "name": "Pilot Flying J",
+      "operator": "EVgo",
+      "latitude": 41.52233,
+      "longitude": -88.19411,
+      "power_kw": 350,
+      "connector": "CCS1",
+      "arrival_charge_kwh": 7.2,
+      "target_charge_kwh": 77.0,
+      "charging_duration_s": 1140
+    }
+  ]
+}
+```
+
+`energy_used_kwh` is the sum of energy actually consumed by the vehicle, derived per leg as
+departure charge minus arrival charge.
+
+<Warning>
+**Do not sum `summary.consumption` from the upstream response to get total energy.** On a section
+that ends at a charging station, that field reports consumption **net of the charge added**, not the
+consumption of the section. Measured on two datasets, the naive sum returned 51.7 kWh against a
+true 147.4 kWh — a figure that is wrong by a factor of three and looks entirely plausible.
+</Warning>
+
+`connector` is normalised: `CCS1`, `CCS2`, `CHAdeMO`, `Tesla / NACS`, `GB/T DC`. A route can mix
+operators and connector standards, so a vehicle that cannot take one of them cannot run the route as
+returned.
+
+**Empty result:** a route that cannot be completed with the available charging network returns an
+empty result rather than an error. For an EV this usually means a gap in coverage, not a missing
+road.
+
+---
+
+## `placematic_ev_feasibility`
+
+Whether an electric truck can run a lane, and what charging adds to the clock. Arithmetic on figures
+you supply, over a truck-legal route.
+
+<ParamField body="origin_latitude" type="number" required />
+<ParamField body="origin_longitude" type="number" required />
+<ParamField body="destination_latitude" type="number" required />
+<ParamField body="destination_longitude" type="number" required />
+
+<ParamField body="consumption_kwh_per_100km" type="number" required>
+  The vehicle's energy consumption. **Not estimated if omitted.**
+</ParamField>
+
+<ParamField body="battery_capacity_kwh" type="number" required>
+  Usable battery capacity.
+</ParamField>
+
+<ParamField body="charging_power_kw" type="number" required>
+  Charging power available on the lane.
+</ParamField>
+
+<ParamField body="max_charge_percent" type="integer" default="90" />
+<ParamField body="min_charge_percent" type="integer" default="20" />
+<ParamField body="charging_setup_minutes" type="integer" default="10" />
+
+<Note>
+**This tool does not estimate consumption, and that is the point.** Asked to assume a figure, it
+refuses and asks for the manufacturer's number instead.
+
+A guessed consumption figure moves the stop count, and the stop count moves the arrival time by
+hours. On the test lane, 85 kWh/100 km over 834 km needs 709 kWh; a 565 kWh battery run between 20%
+and 90% gives a 396 kWh window, so the lane takes one stop and 54 minutes of charging. Shift the
+consumption by a fifth — the kind of error a plausible guess makes — and it becomes two stops. The
+output still looks like an answer.
+
+Scaling a passenger-EV consumption figure to a truck by a percentage is not defensible and the tool
+will not do it. Volvo and Freightliner publish figures for the VNR Electric and the eCascadia; use
+those.
+</Note>
+
+**Response**
+
+```json
+{
+  "distance_m": 834300,
+  "drive_duration_s": 28500,
+  "tolls": { "total": 96.3, "currency": "USD", "points": 8 },
+  "energy_needed_kwh": 709.2,
+  "usable_window_kwh": 395.5,
+  "charging_stops": 1,
+  "charging_minutes": 64,
+  "total_duration_s": 32340
+}
+```
+
+This returns the truck-legal route's distance, drive time and tolls as part of its answer. There is
+no need to call `placematic_route` separately for a diesel baseline — drive time is identical for
+both powertrains and the toll is the same.
+
+`charging_stops` counts stops, not stations. The tool does **not** check that chargers of the
+declared power exist on the lane. It answers whether the energy arithmetic closes, which is the
+question that kills most electrification plans before charger siting is even on the table.
+
+**Empty result:** a lane with no truck-legal route returns an empty result. A lane that cannot be
+run at any stop count returns the arithmetic with `charging_stops` stating what it would take.
+
+---
+
 ## `placematic_geocode`
 
 Turns a complete postal address into coordinates.
@@ -265,5 +478,3 @@ Documented here so you do not design around them.
 
 `placematic_search_address` — ranked candidates for a partial or ambiguous string. Planned, and the
 correct tool for the "downtown Chicago" case above.
-
-Dataset version in responses — planned in the REST layer.

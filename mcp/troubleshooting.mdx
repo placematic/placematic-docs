@@ -133,8 +133,14 @@ and mobile apps do not offer custom connectors.
 
 </AccordionGroup>
 
+### A tool does not appear after a server release
+
+MCP clients read the tool list when the connection is established and do not refresh it. Disconnect
+and reconnect the server in your client. A stale client shows the previous tool set with no error,
+so this is worth ruling out before anything else.
+
 ## Still stuck
 
 Email `hello@placematic.com` with the request you sent, the full response body including headers,
-and the client and version. During beta, MCP Server support is best-effort and is not covered by the
+and the client and version. MCP Server support is best-effort and is not covered by the
 response times in the [Placematic SLA](https://placematic.com/sla/).

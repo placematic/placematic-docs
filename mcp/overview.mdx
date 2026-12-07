@@ -9,8 +9,8 @@ layer: each tool maps to one endpoint you could call yourself over REST, with yo
 and returns what that endpoint returns.
 
 <Info>
-**Beta.** The MCP Server is in beta and is excluded from the availability commitments in the
-[Placematic SLA](https://placematic.com/sla/). The Placematic API services it calls remain covered.
+Availability commitments in the [Placematic SLA](https://placematic.com/sla/) cover the API services
+the MCP Server calls. They do not currently extend to the MCP endpoint itself.
 </Info>
 
 ## Endpoint
@@ -24,12 +24,32 @@ with clients on `2025-11-25`. Both connect to the same endpoint — you do not s
 
 ## What it does
 
-Four tools are available today:
+Seven tools are available today, in four groups.
+
+**Your own data**
 
 | Tool | Answers |
 | --- | --- |
 | `placematic_assign_territory` | Which of your territories covers a point, which of your locations serve it, and on what delivery terms |
-| `placematic_route` | Road distance and driving time, with a truck profile that respects height, weight, length and axle restrictions |
+
+**Routes, cost and energy**
+
+| Tool | Answers |
+| --- | --- |
+| `placematic_route` | Road distance, driving time and tolls, with a truck profile that respects height, weight, length and axle restrictions |
+| `placematic_ev_route` | The same route for an electric vehicle, with charging stops, named charging stations, connector types and energy used per leg |
+| `placematic_ev_feasibility` | Whether a heavy electric truck can run a lane, from consumption and battery figures you supply — it asks for them rather than estimating |
+
+**Operational data**
+
+| Tool | Answers |
+| --- | --- |
+| `placematic_fuel_prices` | Station-level fuel prices within a circle, bounding box or corridor, with cash and credit priced separately and truck accessibility stated |
+
+**Addresses and coordinates**
+
+| Tool | Answers |
+| --- | --- |
 | `placematic_geocode` | Turns a complete postal address into coordinates |
 | `placematic_reverse_geocode` | Turns coordinates into the nearest postal address |
 
@@ -44,6 +64,16 @@ schema — the capability is absent, not disabled.
 
 **No batch calls.** One tool call answers one question. Batching an agent's work into fewer calls is
 your concern, not the server's.
+
+**No heavy-vehicle EV routing.** `placematic_ev_route` computes charging stops against the road
+network for vehicles up to roughly 4,200 kg. Above that the upstream EV consumption model declines
+to match the origin, regardless of how the weight is declared. For heavy trucks use
+`placematic_ev_feasibility`, which answers the same question arithmetically from figures you supply
+and does not place stops on the map.
+
+**Tool schemas are cached by the client.** MCP clients read the tool list when the connection is
+established and do not refresh it. After a release that adds or renames a tool, disconnect and
+reconnect the server in your client — a stale client will show the previous tool set with no error.
 
 ## What you need
 
@@ -64,7 +94,7 @@ a HERE account, negotiate a HERE contract, or manage a HERE key.
     Header auth, connector URLs, and how to handle the token.
   </Card>
   <Card title="Tool reference" icon="wrench" href="/mcp/tools">
-    Arguments, response shapes, and error behaviour for all four tools.
+    Arguments, response shapes, and error behaviour for all seven tools.
   </Card>
   <Card title="Troubleshooting" icon="circle-exclamation" href="/mcp/troubleshooting">
     Every failure mode we hit while building this, and what causes it.
