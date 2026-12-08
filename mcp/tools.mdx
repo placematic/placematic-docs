@@ -12,6 +12,14 @@ territory covering a point — return an empty result with `isError: false`. An 
 those as failures will retry in a loop and consume transactions for nothing.
 </Note>
 
+<Note>
+**Every tool returns two things.** A text block, which is what the model reads and reasons over, and
+`structuredContent`, which is what an integration parses. They carry the same facts in different
+shapes, and occasionally in different units — where that matters it is called out.
+
+Examples below are labelled. Unlabelled JSON is `structuredContent`.
+</Note>
+
 ---
 
 ## `placematic_assign_territory`
@@ -33,7 +41,7 @@ The axis naming differs from the other tools in this reference, which take `lati
 `longitude`. This is the most common source of transposed coordinates when writing against the API
 directly.
 
-**Response**
+**Response — `structuredContent`**
 
 ```json
 {
@@ -81,20 +89,24 @@ vehicle restrictions in the HERE road network.
 </ParamField>
 
 <ParamField body="truck_height_cm" type="integer">
-  Vehicle height in **centimetres**. A standard US semi at 13 ft 6 in is `411`.
+  Vehicle height in **centimetres**. A standard US semi at 13 ft 6 in is `411`. 100–500.
 </ParamField>
 
 <ParamField body="truck_gross_weight_kg" type="integer">
-  Gross vehicle weight in **kilograms**. 80,000 lb is `36287`.
+  Gross vehicle weight in **kilograms**. 80,000 lb is `36287`. 1000–100000.
 </ParamField>
 
 <ParamField body="truck_length_cm" type="integer">
-  Vehicle length in **centimetres**. A 53 ft trailer combination is about `1615`.
+  Vehicle length in **centimetres**. A 53 ft trailer combination is about `1615`. 100–3000.
 </ParamField>
 
 <ParamField body="truck_axle_count" type="integer">
   Number of axles. A standard US 5-axle semi is `5`. Toll rates are charged by axle — omitting this
-  materially changes the cost estimate.
+  materially changes the cost estimate. 2–10.
+</ParamField>
+
+<ParamField body="avoid_tolls" type="boolean" default="false">
+  Route that stays off toll roads. Leave `false` for the fastest route regardless of tolls.
 </ParamField>
 
 <Warning>
@@ -115,36 +127,135 @@ Illinois charges by axle. Distance moved by two miles and duration not at all �
 in the cheaper answer that it is wrong.** It is the right order of magnitude, it names the right
 tollways, and it arrives in the same format.
 
+Both figures are the 06:00–22:00 tariff. Outside those hours the same pair is USD 13.88 and
+USD 41.30, and the gap widens to 198% — the tariff that falls is the one the incomplete profile was
+already underpricing.
+
 The tool description instructs the agent to ask for dimensions before routing, and the response
 carries a warning when they are missing. If you call the underlying REST endpoint directly, nothing
 will warn you.
 </Warning>
 
-**Response**
+<Warning>
+**Where a route returns more than one toll figure, those figures are alternatives — never add them
+together.** A toll system with a time-of-day tariff returns one fare per time window for the same
+gantries. Summing them produces a number that looks plausible and is roughly double the real toll.
+
+The toll point count is the number of gantries, not the number of fare entries. Several fares at one
+gantry are the same toll priced different ways.
+</Warning>
+
+**What avoiding tolls costs**
+
+Measured on Chicago to Kansas City, 8 December, full five-axle profile:
+
+| | Fastest route | `avoid_tolls: true` |
+| --- | --- | --- |
+| Distance | 518.7 mi | 507.7 mi |
+| Duration | 7 h 58 min | 8 h 22 min |
+| Tolls | USD 55.00 | none |
+
+The toll road is eleven miles **longer** and twenty-four minutes faster. That is the trade, and it is
+not the one most dispatchers assume. Call the tool twice on the same lane to put a number on it.
+
+**Response — what the model reads**
+
+```
+Distance: 518.7 miles (834.8 km)
+Estimated driving time: 7 h 58 min
+Computed for: truck (height 411 cm, gross weight 36287 kg, length 1615 cm, 5 axles), departure now, fastest route.
+Tolls: 4 toll points on VETERANS MEMORIAL TOLLWAY, REAGAN MEMORIAL TOLLWAY
+  USD 55.00  06:00–22:00 local  ← default (applies at departure, 08:27 local)
+  USD 41.30  all other hours
+  These are alternatives for the same toll points — never add them together.
+```
+
+With `avoid_tolls: true`:
+
+```
+Distance: 507.7 miles (817.0 km)
+Estimated driving time: 8 h 22 min
+Computed for: truck (height 411 cm, gross weight 36287 kg, length 1615 cm, 5 axles), departure now, fastest route avoiding toll roads.
+Tolls: none on this route
+```
+
+**Response — `structuredContent`**
 
 ```json
 {
-  "distance_m": 498900,
-  "duration_s": 18420,
+  "distance_m": 834367,
+  "duration_s": 28750,
   "transport_mode": "truck",
   "tolls": {
-    "total": 55.0,
+    "total": 55,
     "currency": "USD",
     "points": 4,
-    "systems": ["VETERANS MEMORIAL TOLLWAY", "REAGAN MEMORIAL TOLLWAY"]
+    "priced_points": 4,
+    "systems": ["VETERANS MEMORIAL TOLLWAY", "REAGAN MEMORIAL TOLLWAY"],
+    "dimension": "time_of_day",
+    "departure_local": "08:27",
+    "min": 41.3,
+    "max": 55,
+    "default": {
+      "total": 55,
+      "basis": "06:00–22:00 local — applies at departure, 08:27 local",
+      "variant_key": "(h6){h16}|transponder,videoToll",
+      "fallback_points": 0
+    },
+    "variants": [
+      {
+        "key": "|transponder,videoToll",
+        "label": "all other hours",
+        "applicable_times": null,
+        "payment_methods": ["transponder", "videoToll"],
+        "total": 41.3,
+        "missing_points": 0
+      },
+      {
+        "key": "(h6){h16}|transponder,videoToll",
+        "label": "06:00–22:00 local",
+        "applicable_times": "(h6){h16}",
+        "payment_methods": ["transponder", "videoToll"],
+        "total": 55,
+        "missing_points": 0
+      }
+    ]
   },
   "computed_for": {
-    "profile": "truck (411 cm high, 36287 kg, 1615 cm long, 5 axles)",
+    "profile": "truck (height 411 cm, gross weight 36287 kg, length 1615 cm, 5 axles)",
     "departure": "now",
     "routing_mode": "fast",
-    "computed_at": "2026-08-01T09:14:02Z"
+    "avoid_tolls": false,
+    "toll_basis": "06:00–22:00 local — applies at departure, 08:27 local",
+    "computed_at": "2026-12-08T14:27:00.113Z"
   }
 }
 ```
 
-`tolls.total` is the sum of all fares on the route, in `tolls.currency`. `tolls.points` counts
-individual fares, not distinct toll systems — one tollway can charge at several gantries, which is
-why four points map to two systems above. A route with no tolls returns `total: 0` and `points: 0`.
+`tolls.total` is the figure for the default variant only. `tolls.variants` holds every alternative
+for the same gantries, and `tolls.min` and `tolls.max` bracket them. **Never sum `variants[].total`
+— they are alternatives, not components.**
+
+`tolls.dimension` says what the variants differ by. `time_of_day` means a tariff that changes with
+the hour, and the default is the one in force at `tolls.departure_local`.
+
+<Note>
+**Which tariff applies is decided at departure time, not at crossing time.** On a lane whose gantries
+are hours from the origin, a vehicle can cross them under the other variant — on the lane above the
+two differ by 25%. Both figures are returned and `computed_for.toll_basis` names the one used, so a
+quote that has to hold can be built from `tolls.max` instead.
+</Note>
+
+`tolls.points` counts gantries. `tolls.priced_points` counts those that had a price in the chosen
+variant, and `default.fallback_points` counts those where no matching fare existed and the dearest
+available was used instead. When `fallback_points` is above zero, the total mixes variants and
+should be read as an upper bound.
+
+`variants[].payment_methods` lists what the fare applies to. On Illinois tollways for commercial
+vehicles these are `transponder` and `videoToll` — **there is no cash fare in this data**, so a
+"cash price" for this lane does not exist.
+
+`computed_for.toll_basis` is `null` when `avoid_tolls` is true or the route has no tolls.
 
 Results are not deterministic and are not intended to be. Travel time depends on conditions at the
 time of the call. `computed_for` states what the number was computed under, so the result can be
@@ -161,22 +272,37 @@ enterprise HERE entitlement and are not exposed.
 
 ## `placematic_fuel_prices`
 
-Fuel prices at individual stations within an area, with the product, the price, when it was
-observed, and whether a truck can get in.
+Fuel prices at individual stations around a point, with the product, the price, when it was
+reported, and whether a truck can get in.
 
-<ParamField body="area" type="string" required>
-  The search area. Three forms: `circle:{lat},{lng};r={metres}`,
-  `bbox:{west},{south},{east},{north}`, or `corridor:{flexiblePolyline};r={metres}`.
+<ParamField body="latitude" type="number" required>
+  Latitude of the search centre, decimal degrees WGS84.
+</ParamField>
+
+<ParamField body="longitude" type="number" required>
+  Longitude of the search centre, decimal degrees WGS84. Negative in the United States.
+</ParamField>
+
+<ParamField body="radius_m" type="integer" default="16000">
+  Search radius in **metres**, straight-line from the centre. 10 miles is about `16000`. 500–100000.
 </ParamField>
 
 <ParamField body="fuel_type" type="string" default="diesel">
-  One product per call. `diesel`, `diesel_cash`, `truck_diesel`, `truck_diesel_cash`, `regular`,
-  `regular_cash`, `premium`, `premium_cash`.
+  One product per call: `diesel`, `diesel_cash`, `truck_diesel`, `truck_diesel_cash`, `regular`,
+  `regular_cash`, `premium`, `premium_cash`. The plain names are credit prices, which is what a
+  fleet card pays.
+</ParamField>
+
+<ParamField body="sort_by" type="string" default="price">
+  `price` for cheapest first, `distance` for nearest first (straight-line).
 </ParamField>
 
 <ParamField body="limit" type="integer" default="10">
-  Stations to return, cheapest first. 1–50.
+  Stations to return, 1–50.
 </ParamField>
+
+The search area is a circle. Bounding-box and corridor search exist on the underlying REST endpoint
+but are not exposed as tool arguments.
 
 <Warning>
 **Cash and credit are separate products, not a discount field.** `diesel` and `diesel_cash` are two
@@ -187,42 +313,104 @@ are not looking at the same number, and neither price implies the other.
 Measured on a 10 km circle in Chicago: `diesel` returned 189 stations, `truck_diesel` returned
 **zero**. An agent that reasons "this is a tractor-trailer, so use truck diesel" gets an empty
 result and concludes there is no fuel in Chicago.
-
-Truck suitability comes from the `accommodates` field on each station, not from the fuel product.
-Query `diesel` and filter on access.
 </Warning>
 
-**Response**
+<Warning>
+**Stations a truck can enter are a minority of diesel stations, and the cheapest one usually is not
+one of them.** Measured on a 10-mile circle in Dallas on 8 December: 300 stations matched, 50
+returned, and of those 50 **42 were car-only, 7 took large trucks and 1 did not report**.
+
+The cheapest station in the list was USD 4.249. The cheapest a tractor-trailer could enter was
+USD 4.599 — **35 cents a gallon apart, about USD 70 on a 200-gallon fill**.
+
+Every station carries its access level explicitly, and a car-only station carries a warning line in
+the text response. Read it before quoting a price for a truck. An absent access level means the
+upstream data does not state a vehicle class: unknown, not unsuitable.
+
+**Do not compute statistics over the returned stations.** They are the cheapest few after sorting
+out of a larger set — the response states how many matched in total — so any average or median over
+them is biased low by construction and is not a market sample.
+</Warning>
+
+**Response — what the model reads**
+
+```
+1. Circle K — 6506 Lake June Rd, Dallas, 75217
+   diesel (credit): $4.249/gal, reported 2026-12-08T09:01:00.000Z
+   5.9 mi (9.6 km) straight-line
+   Open 24/7
+   WARNING: marked suitable for cars only. This station will not take a tractor-trailer.
+8. Circle K — 3511 W Davis St, Dallas, 75211
+   diesel (credit): $4.599/gal, reported 2026-12-08T13:00:48.000Z
+   5.0 mi (8.1 km) straight-line
+   Open 24/7
+   Access: marked suitable for large trucks.
+46. TEXACO — 9791 Ferguson Rd, Dallas, 75228
+   diesel (credit): $4.699/gal, reported 2026-12-08T13:20:55.000Z
+   7.5 mi (12.1 km) straight-line
+   Access: not reported by the station. Do not assume it can take a truck.
+
+300 stations matched in total; showing 50.
+```
+
+**Response — `structuredContent`**
 
 ```json
 {
   "stations": [
     {
-      "name": "Pilot Travel Center",
-      "brand": "Pilot",
-      "address": "1401 W 79th St, Chicago, IL 60620",
-      "latitude": 41.75021,
-      "longitude": -87.65783,
-      "price": 3.459,
-      "currency": "USD",
-      "unit": "gallon",
-      "product": "diesel (credit)",
-      "accommodates": "large trucks",
-      "observed_at": "2026-12-07T06:12:00Z"
+      "name": "CIRCLE K",
+      "brand": "Circle K",
+      "address": "6506 Lake June Rd, Dallas, 75217",
+      "latitude": 32.7341,
+      "longitude": -96.7082,
+      "access_latitude": 32.73418,
+      "access_longitude": -96.70821,
+      "distance_m": 9570,
+      "open24x7": true,
+      "accommodates": "cars only",
+      "accessibilities": ["Suitable for cars"],
+      "prices": [
+        {
+          "price": 4.249,
+          "unit": "gal",
+          "currency": "USD",
+          "fuel_type_code": "1",
+          "label": "diesel (credit)",
+          "modified": "2026-12-08T09:01:00.000Z"
+        }
+      ]
     }
-  ]
+  ],
+  "total": 300
 }
 ```
 
-`price` carries **three decimal places**. US pump prices end in nine tenths of a cent and `3.459`
-is not `3.46` — rounding to two decimals before multiplying by tank volume loses real money on a
+`total` is how many stations matched the query, not how many came back.
+
+`prices` is an array. A station can report more than one product in one response, so read
+`prices[].label` and `prices[].fuel_type_code` rather than assuming the first entry is the one you
+asked for.
+
+`price` carries **three decimal places**. US pump prices end in nine tenths of a cent and `4.249`
+is not `4.25` — rounding to two decimals before multiplying by tank volume loses real money on a
 fleet-sized order.
 
-`accommodates` is one of `large trucks`, `medium trucks`, `cars only`, or `null` when the upstream
-access data does not describe a vehicle class. `null` means unknown, not unsuitable.
+`modified` is when the station reported the price, not when you called. Prices move during the day
+and a station that reported this morning may be stale by evening. Quote it next to the price.
 
-`observed_at` is when the price was reported, not when you called. Prices move during the day and a
-station that reported this morning may be stale by evening.
+`accommodates` is the normalised access level — `large trucks`, `medium trucks`, `cars only`, or
+absent when the upstream data does not describe a vehicle class. `accessibilities` holds the raw
+upstream strings behind it.
+
+`access_latitude` and `access_longitude` are the station's **access point** — where a vehicle
+actually enters, which is not the centroid in `latitude`/`longitude`. Route to the access point. On
+a divided highway, or a travel centre set back from the road, the two can differ by more than a
+hundred metres, which is the difference between the right side of the road and a U-turn with a
+53-foot trailer.
+
+`distance_m` is straight-line from the search centre, not driving distance. Shortlist here, then
+call `placematic_route` on the candidates that matter.
 
 **Empty result:** an area with no stations selling that product returns an empty `stations` array.
 Before concluding there is no fuel, check whether the query used a thin product code.
@@ -241,14 +429,17 @@ named, and energy accounted per leg.
 <ParamField body="destination_latitude" type="number" required />
 <ParamField body="destination_longitude" type="number" required />
 
-<ParamField body="initial_charge_kwh" type="number" required>
-  Charge in the battery at departure.
+<ParamField body="initial_charge_percent" type="number" default="80">
+  State of charge at departure, as a **percentage** of the battery — `80` means 80%, not 80 kWh.
+  1–100.
 </ParamField>
 
-<ParamField body="vehicle_profile" type="string" default="car">
-  `car` — a passenger EV with a 77 kWh battery, modelled on published consumption, drag and
-  rolling-resistance figures.
+<ParamField body="min_charge_at_destination_percent" type="number" default="10">
+  Reserve the vehicle must still have on arrival, as a **percentage** of the battery. 0–50.
 </ParamField>
+
+The vehicle is fixed: a passenger EV with a roughly 77 kWh battery, modelled from published
+consumption, drag and rolling-resistance figures. There is no argument to select another profile.
 
 <Warning>
 **There is a weight ceiling, and it is not documented upstream.** Above roughly 4,200 kg the EV
@@ -260,31 +451,55 @@ This is a limit of the upstream consumption model, not of the road network. For 
 than a large van, `placematic_ev_feasibility` answers the same question arithmetically.
 </Warning>
 
-**Response**
+**Response — what the model reads**
+
+```
+183 mi (295 km) · 2 h 50 min driving + 0 min charging = 2 h 50 min total
+Profile: passenger EV, ~77 kWh battery · departs at 80% · arrives with 10.9 kWh (14%)
+Energy used: 50.7 kWh
+
+No charging stops needed.
+```
+
+**Response — `structuredContent`**
 
 ```json
 {
-  "distance_m": 237140,
-  "duration_s": 11280,
-  "energy_used_kwh": 147.4,
-  "charging_stops": [
-    {
-      "name": "Pilot Flying J",
-      "operator": "EVgo",
-      "latitude": 41.52233,
-      "longitude": -88.19411,
-      "power_kw": 350,
-      "connector": "CCS1",
-      "arrival_charge_kwh": 7.2,
-      "target_charge_kwh": 77.0,
-      "charging_duration_s": 1140
-    }
-  ]
+  "distance_m": 294905,
+  "driving_s": 10069,
+  "charging_s": 0,
+  "total_s": 10069,
+  "energy_used_kwh": 50.335,
+  "departure_charge_kwh": 61.6,
+  "arrival_charge_kwh": 11.265,
+  "place_arrival_charge_kwh": 11.2648,
+  "final_leg_m": 294905,
+  "stops": [],
+  "notices": [],
+  "computed_for": {
+    "vehicle_profile": "car",
+    "label": "passenger EV, ~77 kWh battery",
+    "max_charge_kwh": 77,
+    "initial_charge_percent": 80,
+    "initial_charge_kwh": 61.6,
+    "min_charge_at_destination_percent": 10,
+    "min_charge_at_destination_kwh": 7.7,
+    "departure": "now",
+    "computed_at": "2026-12-08T14:27:09.616Z"
+  }
 }
 ```
 
-`energy_used_kwh` is the sum of energy actually consumed by the vehicle, derived per leg as
-departure charge minus arrival charge.
+The example above is a lane short enough to run on one charge, so `stops` is empty. Where charging
+is needed, each entry in `stops` names the charging station and its operator, the power it delivers,
+the connector standard, the charge the vehicle arrives and departs with, and how long it is
+plugged in.
+
+Time is split three ways: `driving_s`, `charging_s` and `total_s`. Do not add `charging_s` to
+`total_s` — it is already in it.
+
+`energy_used_kwh` is energy the vehicle actually consumed, derived per leg as departure charge minus
+arrival charge.
 
 <Warning>
 **Do not sum `summary.consumption` from the upstream response to get total energy.** On a section
@@ -293,9 +508,17 @@ consumption of the section. Measured on two datasets, the naive sum returned 51.
 true 147.4 kWh — a figure that is wrong by a factor of three and looks entirely plausible.
 </Warning>
 
-`connector` is normalised: `CCS1`, `CCS2`, `CHAdeMO`, `Tesla / NACS`, `GB/T DC`. A route can mix
-operators and connector standards, so a vehicle that cannot take one of them cannot run the route as
-returned.
+`arrival_charge_kwh` and `place_arrival_charge_kwh` are charge on arrival at the destination,
+reported by two upstream fields that agree to within rounding. Use `arrival_charge_kwh`.
+
+`computed_for` echoes both the percentage you passed and the kWh it resolved to, so an answer can be
+audited against the battery the profile assumes.
+
+Connector standards are normalised: `CCS1`, `CCS2`, `CHAdeMO`, `Tesla / NACS`, `GB/T DC`. A route
+can mix operators and connector standards, so a vehicle that cannot take one of them cannot run the
+route as returned.
+
+`notices` carries upstream warnings about the route. An empty array means none.
 
 **Empty result:** a route that cannot be completed with the available charging network returns an
 empty result rather than an error. For an EV this usually means a gap in coverage, not a missing
@@ -313,29 +536,52 @@ you supply, over a truck-legal route.
 <ParamField body="destination_latitude" type="number" required />
 <ParamField body="destination_longitude" type="number" required />
 
+<ParamField body="truck_height_cm" type="integer" required>
+  Vehicle height in **centimetres**. A standard US semi at 13 ft 6 in is `411`. 100–500.
+</ParamField>
+
+<ParamField body="truck_gross_weight_kg" type="integer" required>
+  Gross vehicle weight in **kilograms**. 80,000 lb is `36287`. 1000–100000.
+</ParamField>
+
+<ParamField body="truck_length_cm" type="integer" required>
+  Vehicle length in **centimetres**. A 53 ft trailer combination is about `1615`. 100–3000.
+</ParamField>
+
+<ParamField body="truck_axle_count" type="integer" required>
+  Number of axles. A standard US 5-axle semi is `5`. Tolls are charged by axle, so this sets the
+  toll tier. 2–10.
+</ParamField>
+
 <ParamField body="consumption_kwh_per_100km" type="number" required>
-  The vehicle's energy consumption. **Not estimated if omitted.**
+  The vehicle's energy consumption. **Not estimated if omitted.** 20–400.
 </ParamField>
 
 <ParamField body="battery_capacity_kwh" type="number" required>
-  Usable battery capacity.
+  Usable battery capacity. 50–1500.
 </ParamField>
 
-<ParamField body="charging_power_kw" type="number" required>
-  Charging power available on the lane.
+<ParamField body="charging_power_kw" type="number" default="350">
+  Charging power the vehicle will actually have on this lane — the lower of the charger's and the
+  vehicle's limits. 20–1200.
 </ParamField>
 
-<ParamField body="max_charge_percent" type="integer" default="90" />
-<ParamField body="min_charge_percent" type="integer" default="20" />
+<ParamField body="max_charge_percent" type="integer" default="80" />
+<ParamField body="min_charge_percent" type="integer" default="10" />
 <ParamField body="charging_setup_minutes" type="integer" default="10" />
 
 <Note>
-**This tool does not estimate consumption, and that is the point.** Asked to assume a figure, it
-refuses and asks for the manufacturer's number instead.
+**Ten of this tool's arguments are required**, including the full truck profile: height, gross
+weight, length and axle count. Without them the route is not truck-legal and the toll is priced for
+the wrong axle tier. The tool assumes typical values for none of them — it will not answer until it
+knows what the vehicle is and what drives it.
+
+**And it does not estimate consumption, which is the point.** Asked to assume a figure, it refuses
+and asks for the manufacturer's number instead.
 
 A guessed consumption figure moves the stop count, and the stop count moves the arrival time by
-hours. On the test lane, 85 kWh/100 km over 834 km needs 709 kWh; a 565 kWh battery run between 20%
-and 90% gives a 396 kWh window, so the lane takes one stop and 54 minutes of charging. Shift the
+hours. On the test lane, 85 kWh/100 km over 835 km needs 709 kWh; a 565 kWh battery run between 10%
+and 80% gives a 396 kWh window, so the lane takes one stop and 54 minutes of charging. Shift the
 consumption by a fifth — the kind of error a plausible guess makes — and it becomes two stops. The
 output still looks like an answer.
 
@@ -344,18 +590,55 @@ will not do it. Volvo and Freightliner publish figures for the VNR Electric and 
 those.
 </Note>
 
-**Response**
+**Response — what the model reads**
+
+```
+41.97144, -88.02139 → 39.10945, -94.58139 · 519 mi (835 km)
+Truck, 5 axles, 36,287 kg · 13'6" high (411 cm) · 53'0" long (1615 cm)
+
+Driving        7 h 58 min        same route whatever the powertrain
+Tolls          $41.30–$55.00 across 4 toll points, depending on time of day
+
+Electric, at the figures you supplied
+  Consumption    85 kWh/100 km
+  Energy needed  710 kWh
+  Battery        565 kWh · usable 10–80% = 396 kWh between charges
+  Charging stops 1
+  Charging       54 min at 350 kW, plus 10 min setup
+  Elapsed        9 h 02 min
+
+Electric adds 1 h 04 min to every run of this lane. Run twice a day, that is 2 h 08 min of driver time a day.
+```
+
+**Response — `structuredContent`**
 
 ```json
 {
-  "distance_m": 834300,
-  "drive_duration_s": 28500,
-  "tolls": { "total": 96.3, "currency": "USD", "points": 8 },
-  "energy_needed_kwh": 709.2,
+  "distance_m": 834367,
+  "duration_s": 28750,
+  "tolls": { "...": "same shape as placematic_route" },
+  "energy_needed_kwh": 709.212,
   "usable_window_kwh": 395.5,
-  "charging_stops": 1,
-  "charging_minutes": 64,
-  "total_duration_s": 32340
+  "stops": 1,
+  "energy_charged_kwh": 313.712,
+  "charging_minutes": 63.779,
+  "elapsed_minutes": 542.946,
+  "inputs": {
+    "origin_latitude": 41.97144,
+    "origin_longitude": -88.02139,
+    "destination_latitude": 39.10945,
+    "destination_longitude": -94.58139,
+    "truck_height_cm": 411,
+    "truck_gross_weight_kg": 36287,
+    "truck_length_cm": 1615,
+    "truck_axle_count": 5,
+    "consumption_kwh_per_100km": 85,
+    "battery_capacity_kwh": 565,
+    "charging_power_kw": 350,
+    "min_charge_percent": 10,
+    "max_charge_percent": 80,
+    "charging_setup_minutes": 10
+  }
 }
 ```
 
@@ -363,12 +646,32 @@ This returns the truck-legal route's distance, drive time and tolls as part of i
 no need to call `placematic_route` separately for a diesel baseline — drive time is identical for
 both powertrains and the toll is the same.
 
-`charging_stops` counts stops, not stations. The tool does **not** check that chargers of the
-declared power exist on the lane. It answers whether the energy arithmetic closes, which is the
-question that kills most electrification plans before charger siting is even on the table.
+<Warning>
+**`charging_minutes` already includes the setup time.** On the example above, 313.712 kWh at 350 kW
+is 53.78 minutes of charging, plus one stop's 10 minutes of setup, giving 63.779. The text response
+reports the two separately; this field combines them. Adding `inputs.charging_setup_minutes` on top
+double-counts it.
+
+`elapsed_minutes` is `duration_s` in minutes plus `charging_minutes`, so it needs no assembly
+either: 479.17 + 63.78 = 542.95.
+</Warning>
+
+`inputs` echoes every argument the calculation used, including the defaults applied to arguments you
+did not pass. That is the audit trail: a figure quoted to a customer can be reproduced from this
+object alone, and a disagreement about the answer becomes a disagreement about one of these numbers.
+
+`tolls` has the same shape as in `placematic_route`, and the same rule: `variants` are alternatives,
+never a sum.
+
+`stops` is a count, not a list. The tool does **not** check that chargers of the declared power
+exist on the lane. It answers whether the energy arithmetic closes, which is the question that kills
+most electrification plans before charger siting is even on the table.
+
+Charging time is energy divided by rated power. Real charging slows as the pack fills, so every
+figure here is a floor, not a forecast.
 
 **Empty result:** a lane with no truck-legal route returns an empty result. A lane that cannot be
-run at any stop count returns the arithmetic with `charging_stops` stating what it would take.
+run at any stop count returns the arithmetic with `stops` stating what it would take.
 
 ---
 
@@ -384,7 +687,7 @@ Turns a complete postal address into coordinates.
   Number of candidate matches to return, ordered by match quality. 1–10.
 </ParamField>
 
-**Response**
+**Response — `structuredContent`**
 
 ```json
 {
@@ -418,14 +721,15 @@ where the property meets the road network.
 
 Across a sample of 20 Illinois warehouse and distribution addresses, 19 returned an access point,
 with a median offset of 51 m from the rooftop position and a maximum of 166 m. Addresses flagged
-`estimatedPointAddress` return an access point that is a projection onto the road centreline and
-carries no additional information — both such addresses in the sample had the smallest offsets in
-the set.
+`estimated_point` return an access point that is a projection onto the road centreline and carries
+no additional information — both such addresses in the sample had the smallest offsets in the set.
 
 Whether that offset changes a route depends on whether the two points snap to the same road segment.
 On three addresses tested, one produced truck routes 2.6 km apart approaching from different sides
 of the site; the other two produced routes within 60 m of each other. Use the access point where one
 is present — it is never worse, and occasionally it is the difference between a dock and a fence.
+
+`placematic_fuel_prices` returns the same pair of points for every station, for the same reason.
 
 **Empty result:** no match returns an empty `matches` array with guidance to add a city or postal
 code.
@@ -468,6 +772,19 @@ Tool-level failures return `isError: true` with a plain-language message the age
 
 Argument validation happens in the MCP layer. A malformed call costs no transaction.
 
+A call missing a required argument fails there too, before any upstream request —
+`placematic_ev_feasibility` without the truck profile is the common case. The error names the
+missing argument.
+
+---
+
+## Tool schemas are cached by the client
+
+MCP clients read the tool list when the connection is established and do not refresh it. After a
+release that adds or renames a tool or an argument, disconnect and reconnect the server in your
+client. A stale client shows the previous tool set with no error, which is worth ruling out before
+anything else.
+
 ---
 
 ## Not yet available
@@ -478,3 +795,6 @@ Documented here so you do not design around them.
 
 `placematic_search_address` — ranked candidates for a partial or ambiguous string. Planned, and the
 correct tool for the "downtown Chicago" case above.
+
+Bounding-box and corridor search in `placematic_fuel_prices`. Both exist on the REST endpoint;
+neither is exposed as a tool argument.
