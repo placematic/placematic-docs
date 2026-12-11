@@ -1,0 +1,342 @@
+---
+title: "HERE vs Radar"
+description: "Radar's SDK-first geofencing platform versus HERE map data and routing — geofencing architecture, truck constraint handling, matrix limits, pricing structure, agent access, and an honest account of where Radar is the better platform."
+---
+
+# HERE vs Radar
+
+**Choose Radar when the location comes from your users' phones** and the product reacts to it: in-app geofencing, visit detection, pickup and delivery trips, location fraud checks.
+
+**Choose HERE when the location comes from your vehicles** and the product has to route them: truck constraints, toll cost before dispatch, large matrices, fleet-wide optimization, and geofence checks on positions your backend already receives.
+
+Everything below is elaboration on those two sentences.
+
+<Info>
+  These platforms are not a one-to-one swap. Radar is a location platform built around a device SDK, with maps APIs alongside. HERE is map data and routing engines, consumed server-side. Many stacks that use Radar for the app layer still need a commercial routing engine behind it — see [Using both](#using-both).
+</Info>
+
+## Comparison scope
+
+This page compares **geofencing architecture, trip tracking, routing constraint handling, matrices, optimization, pricing structure and agent access**.
+
+It does not compare map rendering or styling, or consumer engagement features such as campaigns.
+
+Radar facts on this page come from Radar's public documentation, pricing page and blog. HERE facts come from HERE's developer documentation and API specifications. Where a capability is listed as "not documented," it means we could not find it in the vendor's public reference — not that it cannot exist under contract.
+
+<Info>
+  Verified December 2026 against Radar's [pricing page](https://radar.com/pricing), [Routing API reference](https://docs.radar.com/api/routing), [Geofences](https://docs.radar.com/geofencing/geofences) and [Geofencing Platform overview](https://docs.radar.com/geofencing/overview), and against HERE Routing API v8 (Vehicle schema, v8.153.0) and Matrix Routing v8 (v8.47.0). Capabilities and prices change. Check the current reference before architecting.
+</Info>
+
+## Where the location comes from
+
+The architectural difference decides most evaluations before any feature table does.
+
+```mermaid
+flowchart LR
+    subgraph R[Radar model]
+        D[Phone or device<br/>with Radar SDK] -->|location updates| RS[Radar platform]
+        RS -->|geofence, trip and place events| W1[Your backend<br/>via webhooks]
+    end
+    subgraph H[HERE model]
+        T[ELD or telematics unit] -->|GPS positions| B[Your backend]
+        B -->|position + your layers| GF[HERE Geofencing API v8]
+        GF -->|matching zones| B
+        B -->|vehicle profile| RT[HERE Routing v8]
+    end
+```
+
+**Radar** is designed around its SDK on iOS, Android and the web. The SDK collects device location, Radar generates geofence, trip and place events server-side, and delivers them to your backend through webhooks and integrations. Pricing follows the same unit: the monthly tracked user (MTU).
+
+**HERE** assumes your positions already arrive at your backend — from an ELD, a telematics unit or your own app. The Geofencing API v8 is a server-side proximity check: you send a position, it answers which of your custom layers it falls in. There is no SDK to ship and no per-user tracking model.
+
+<Warning>
+  If your positions come from telematics hardware rather than a phone, check Radar's API reference for its server-side tracking options and how they count toward MTUs before assuming the SDK model fits. Do not assume either way from this page.
+</Warning>
+
+## Decision summary
+
+| Requirement | Better fit | Why |
+| --- | --- | --- |
+| In-app geofencing on consumer or workforce phones | Radar | SDK-first platform; unlimited polygon, circle and isochrone fences; server-side entry, exit and dwell events |
+| Visit detection against a ready-made POI dataset | Radar | Radar Places; HERE has no managed visit-detection product |
+| Managed pickup and delivery trips with live ETA | Radar | Radar Trips: approaching and arrival events, multi-leg. On HERE you build this from Positioning and Route Matching |
+| Location fraud and spoofing signals | Radar | Radar Fraud; HERE has no equivalent product |
+| Geofence checks on positions your backend already has | HERE | Geofencing API v8: server-side proximity on custom layers, including truck-parking POI layers |
+| Truck routing with dimensions, weight and axle groups | HERE | Radar documents a `truck` travel mode; vehicle parameters are not in its public API reference |
+| Toll cost for the described vehicle | HERE | Radar documents `avoid=tolls`; toll amounts are not documented |
+| HazMat cargo and ADR tunnel category | HERE | `shippedHazardousGoods` and `tunnelCategory` are native parameters; not documented by Radar |
+| EV routing with charging along the route | HERE | Documented in Routing v8; not documented by Radar |
+| Speed limits on driven GPS traces | Both, differently | HERE Route Matching; Radar Route Match returns a `speedLimit` attribute, priced as Premium Maps |
+| Matrices | Depends on mode | Radar: 625 routes per request. HERE: from 15×100 to 10,000×10,000 depending on mode — *with conditions, see below* |
+| Multi-stop optimization | HERE | Tour Planning is a VRP solver; Radar Route Optimization takes 2–10 locations per request |
+| Starting without a commitment | HERE | Free monthly tiers. Radar: no free tier, annual agreements, technical validation period available |
+| AI agent access over MCP | Both, differently | Radar's MCP server queries your Radar account data; Placematic MCP Server exposes HERE-based computation tools |
+| Security attestations | Both | Radar: SOC 2 Type II. HERE: SOC 2 Type 2, ISO/IEC 27001, ISO/IEC 27701, HITRUST r2 |
+| Contractual price stability | Depends on contract | A commercial term, not a property of either platform |
+
+## Where Radar is stronger
+
+### The device layer
+
+If your product runs on your users' phones, Radar solves the hard part — background location, battery behavior and event generation across iOS, Android and the web — as a product. HERE geofencing is a server-side API; it does not provide Radar's SDK-based tracking and event model. Building that layer yourself is a real engineering cost and it does not appear in any API comparison.
+
+### Geofence model
+
+Radar supports unlimited geofences: polygons from 4 to 2,000 coordinates, circles from 10 to 10,000 meters, and isochrones. Events — entry, exit, dwell — are generated server-side and delivered by webhook.
+
+### The platform around the fences
+
+Radar adds products HERE does not offer as managed services:
+
+* **Places** — visit detection against a ready-made POI dataset, without drawing every fence yourself
+* **Trips** — pickup and delivery tracking with live ETA, approaching and arrival events, multi-leg trips
+* **Beacons** — beacon ranging alongside geofences
+* **Fraud** — spoofing, VPN and device-risk signals for location verification and geo-compliance
+
+If these are your product, Radar is the default and the default is correct.
+
+### Simplicity at consumer scale
+
+One publishable key, 50 requests per second on the Distance API, and ETAs that plug straight into trip tracking. For an app team without a routing specialist, that is a real advantage.
+
+## Where HERE is stronger
+
+### The commercial vehicle constraint set
+
+Radar's routing APIs accept a `truck` travel mode on distance, matrix, directions and route match. Vehicle dimension, weight and hazardous-goods parameters are not in Radar's public API reference.
+
+HERE Routing v8 accepts a vehicle description as first-class input — 30 properties in the Vehicle schema (v8.153.0), including:
+
+* Physical dimensions — `height`, `width`, `length`, `trailerLength` (centimeters)
+* Weight — `grossWeight`, `currentWeight`, `emptyWeight`, `payloadCapacity` (kilograms)
+* Axle configuration — `axleCount`, `weightPerAxle`, and `weightPerAxleGroup` with `single`, `tandem`, `triple`, `quad`, `quint` groups
+* `tunnelCategory` — the ADR cargo tunnel restriction code, values `B`, `C`, `D`, `E`
+* `shippedHazardousGoods` — `explosive`, `gas`, `flammable`, `combustible`, `organic`, `poison`, `radioactive`, `corrosive`, `poisonousInhalation`, `harmfulToWater`, `other`
+* `kpraLength` — kingpin-to-rear-axle, relevant to California and Idaho restrictions
+
+<Warning>
+  **A truck travel mode is not a truck profile.** A mode selects an engine; it does not describe your vehicle. Without height, weight and axle data, no engine can know that your trailer does not fit under a 3.4 m bridge. This applies to HERE too: `transportMode=truck` with no dimensions routes an unconstrained vehicle with no warning.
+</Warning>
+
+### Toll cost for the described vehicle
+
+HERE returns expected toll cost computed against the vehicle you described. Radar documents toll avoidance (`avoid=tolls`) but not toll amounts.
+
+If your dispatcher prices a load before the truck moves, the toll figure is the quote. See [Toll Cost](/guides/toll-cost).
+
+### EV routing
+
+HERE Routing v8 documents electric vehicle routing with charging along the route. Radar's routing reference does not document EV routing.
+
+### Fleet-wide optimization
+
+HERE Tour Planning is a Vehicle Routing Problem solver: capacitated VRP, time windows, multi-depot, heterogeneous fleets, pickup-and-delivery. Radar Route Optimization orders 2–10 locations per request.
+
+These solve different problems. Ordering ten stops for one driver is a sequencing call. Assigning jobs across a fleet under capacity and time windows is a solver — and how it reports the jobs it could not assign matters as much as the route.
+
+### Coverage outside the United States
+
+HERE carries commercial road attributes in more than 200 countries. If you run cross-border lanes, test them explicitly on both platforms rather than relying on either vendor's coverage claim.
+
+## Where the difference is commercial, not technical
+
+### Matrix size limits
+
+Neither number is a single number.
+
+**Radar:** 625 routes per request (origins × destinations), 10 requests per second. Matrix is billed per element.
+
+**HERE**, from the Matrix Routing v8 OpenAPI specification (v8.47.0):
+
+| Mode | Sync limit | Async limit | Live traffic & custom options | Region constraint |
+| --- | --- | --- | --- | --- |
+| **Flexible** (`regionDefinition: world`) | 15×100 or 100×1 | 15×100 or 100×1 | Yes | Unlimited |
+| **Region** (`circle`, `boundingBox`, `polygon`, `autoCircle`) | 500×500 | 10,000×10,000 | Yes | Max 400 km diameter |
+| **Profile** (`world` + `profile`) | 500×500, or 1×2000, or 2000×1 | 10,000×10,000 | **No** | Unlimited |
+
+<Warning>
+  **"HERE supports 10,000 × 10,000 matrices" is true and misleading.** A truck-constrained matrix with live traffic and custom avoidances runs in Flexible mode and caps at 15 × 100. The 10,000 × 10,000 ceiling requires a bounded region under 400 km diameter, or Profile mode — which disables custom options and live traffic.
+
+  Compare Radar's 625 against the HERE mode your workload actually needs, not against the largest number on either page.
+</Warning>
+
+### Pricing
+
+<Warning>
+  We will not publish a savings percentage. Cost depends on your API mix, volume, number of tracked users or vehicles, contract terms and caching. A single percentage claiming to summarize that is not a comparison.
+</Warning>
+
+What can be said structurally:
+
+* **Radar** publishes starting rates on annual agreements with a committed yearly volume: geofencing and tracking SDKs from $0.02 per monthly tracked user; Core Maps — geocoding, autocomplete, static maps, distance, directions, matrix — from $0.50 per 1,000 calls; Premium Maps — route matching, route optimization, address validation, places search, satellite maps — from $2.00 per 1,000 calls. Radar states it does not offer a free tier; a technical validation period is available before committing.
+* **HERE** via Placematic starts with free monthly tiers — 30,000 geocoding, 5,000 routing, 2,500 matrix and 500 Tour Planning transactions — then pay-as-you-grow rates where volume lowers the rate.
+* **On HERE, a truck route is a routing request.** It draws from the same free allowance and rate as a car route.
+* **HERE geofencing is not part of the pay-as-you-grow Base Plan.** Placematic sets it up as part of a platform agreement.
+* **Per-user versus per-call.** Radar's tracking unit is the monthly tracked user. HERE also offers an asset-based commercial model priced per tracked vehicle; availability depends on contract tier — confirm before it becomes load-bearing.
+
+For HERE rates via Placematic, see [HERE API pricing](https://placematic.com/here-location-services/here-pricing/).
+
+### Agent access
+
+Both platforms now expose an MCP server, and they do different jobs.
+
+* **Radar's MCP server** (announced October 2026, with ChatGPT and Claude integrations) lets you query your Radar account's location data in plain language — investigate a user, a device or an address.
+* **Placematic MCP Server** exposes HERE-based computation tools an agent calls at runtime: `geocode`, `reverse_geocode`, `route` (truck-aware), `assign_territory`, `fuel_prices`, `ev_route`, `ev_feasibility`. See [placematic.com/mcp](https://placematic.com/mcp/).
+
+One reads what your platform already recorded. The other computes something new. Pick by which question your agent needs to answer.
+
+## Using both
+
+Radar and HERE sit at different layers. A common split:
+
+1. Radar's SDK detects an arrival at a pickup geofence and posts the event to your backend.
+2. Your backend calls HERE Routing v8 with the vehicle profile for the truck-legal route, toll cost and ETA to the next stop.
+3. Your backend writes the route back to the driver app or dispatch board.
+
+**Do not route on every location update.** Route on events — arrival, departure, reassignment — and cache route geometry separately from ETAs. A routing call per position ping is the fastest way to multiply cost on any platform.
+
+**Design the shared vehicle model from the richer constraint set.** If your internal vehicle object is derived from a travel mode, dimensions, axle groups and hazardous goods have nowhere to live, and get dropped silently when you add HERE.
+
+## Mapping Radar capabilities to HERE
+
+| Radar | HERE | Notes |
+| --- | --- | --- |
+| Forward and reverse geocoding | Geocoding & Search v7 `/geocode`, `/revgeocode` | |
+| Autocomplete | Geocoding & Search v7 `/autocomplete` | |
+| Distance | Routing v8 `/v8/routes` (summary only) | Request `return=summary` when you consume only distance and duration |
+| Directions (2–25 locations) | Routing v8 `/v8/routes` with `via` waypoints | Request `polyline` and `instructions` only when you use them |
+| Matrix (625 routes) | Matrix Routing v8 `POST /v8/matrix` | HERE returns **flat row-major arrays**; choose the mode deliberately |
+| Route Optimization (2–10 locations) | Tour Planning | Compare on your problem shape, not product names |
+| Route Match | Route Matching v8 | Speed limits and segment attributes for driven traces |
+| `truck` travel mode | `transportMode=truck` + `vehicle[...]` | HERE units: centimeters and kilograms |
+| Geofences + webhooks | Geofencing API v8 | Server-side; your backend sends positions and acts on matches |
+| Trips | — | No managed equivalent; build on Positioning and Route Matching |
+| Places (visit detection) | — | No managed equivalent |
+| Fraud | — | No equivalent |
+
+<Info>
+  Endpoint names refer to the current HERE references at the time of writing. Verify against the live API reference before implementing.
+</Info>
+
+**Semantic differences that will bite you:**
+
+**`200` is not success on HERE.** HERE returns HTTP `200` with an empty `routes` array and a `notice` containing `routeCalculationFailed` when no path exists. Checking `resp.ok` swallows the failure.
+
+**Matrix results are flat and row-major.** A 2×2 matrix returns `travelTimes: [73, 1231, 983, 400]`. Index as `travelTimes[origin * numDestinations + destination]`. Get it wrong and every travel time is plausible and every assignment is transposed.
+
+**`403` is not `401`.** `401` means the credential is wrong. `403` means the credential is valid and your account lacks entitlement for that product. Retrying `403` is futile.
+
+## How to evaluate with your own data
+
+Do not accept the tables above. Run this.
+
+**Zero: confirm access.** Radar has no free tier; arrange its technical validation period. For HERE, request an evaluation key through Placematic.
+
+**Truck constraints are a gate, not a metric.** Route a tall vehicle through:
+
+* The 11foot8 bridge, Durham NC
+* Storrow Drive, Boston MA
+* The Southern State Parkway, Long Island NY
+
+On HERE, declare `height: 410` (4.1 m, in centimeters). On Radar, use the `truck` travel mode — and note that its public reference offers no field to declare the height. Any path returned through a trap is a failure. Run the same three in car mode as a control: all three must route, proving the test exercises the constraint.
+
+**Geofences on your real feed.** Take a week of positions from your actual source — phone SDK or telematics — and replay them against the same fences on both platforms. Compare the events against what happened on the ground: missed arrivals, late exits, duplicate events. Measure where your fence is drawn, not just whether it fires.
+
+**Routes against ground truth.** Take trips your fleet actually drove, with telematics distance and duration. Route each through both platforms. Compare against the ground truth, not against each other, and report the residual distribution, not the mean.
+
+**Request mix.** Count your real per-endpoint calls and tracked users from logs. Price the same counts on both platforms after caching, and include the annual commitment on one side and the free tiers on the other.
+
+## Common decision mistakes
+
+**Treating a truck travel mode as a truck profile.** Without dimensions and weight, no engine knows what fits.
+
+**Comparing 625 with 10,000 × 10,000.** HERE's large ceilings require a bounded region or Profile mode. Compare the mode you will actually run.
+
+**Comparing per-1,000 rates.** Meaningless without the free tier on one side, the annual commitment on the other, and the per-user versus per-call unit.
+
+**Assuming HERE geofencing is in the pay-as-you-grow Base Plan.** It is set up through a platform agreement.
+
+**Assuming the MCP servers are interchangeable.** One queries recorded account data; the other computes routes, geocodes and territory assignments.
+
+**Replacing a working app layer.** If Radar already runs your in-app geofencing well, keep it. Add commercial routing behind it rather than migrating everything at once.
+
+**Routing on every location update.** Route on events.
+
+## Choose HERE when
+
+* You route commercial vehicles and the route must respect dimensions, weight, axle groups or hazardous cargo
+* You need toll cost for the described vehicle before dispatch
+* You need EV routing with charging along the route
+* You optimize jobs across a fleet under capacity and time-window constraints
+* Your positions already arrive server-side from ELDs or telematics, and you need geofence checks on them
+* You want to start on free monthly tiers rather than an annual commitment
+
+## Choose Radar when
+
+* Your locations come from consumer or workforce phones and the SDK layer is the hard part
+* You need visit detection against a ready-made POI dataset
+* You need managed pickup and delivery trips with live ETA and arrival events
+* You need location fraud or spoofing signals
+* Routing is secondary and a travel mode without a vehicle profile is enough
+
+## Related documentation
+
+<CardGroup cols={2}>
+  <Card title="Truck Routing" href="/guides/truck-routing">
+    Constraints, units, and the trap geometry that proves they apply.
+  </Card>
+
+  <Card title="Toll Cost" href="/guides/toll-cost">
+    Why the toll figure depends on the vehicle profile.
+  </Card>
+
+  <Card title="Matrix Routing" href="/guides/matrix-routing">
+    Modes, async lifecycle, and the flat result array.
+  </Card>
+
+  <Card title="Route Matching" href="/guides/route-matching">
+    GPS traces to road segments, with speed limits and attributes.
+  </Card>
+</CardGroup>
+
+Also: [ELD Platform](/use-cases/eld-platform) · [Routing vs Matrix](/architecture/choosing-routing-vs-matrix) · [HERE vs Google Maps](/comparisons/here-vs-google-maps)
+
+## Sources
+
+**Radar**
+
+* [Pricing and FAQ](https://radar.com/pricing) — starting rates, Core and Premium Maps, MTU, no free tier, annual agreements
+* [Routing API reference](https://docs.radar.com/api/routing) — travel modes, matrix and directions limits, route optimization, route match, `avoid=tolls`, rate limits
+* [Geofences](https://docs.radar.com/geofencing/geofences) — geofence types and limits, server-side events, webhooks
+* [Geofencing Platform overview](https://docs.radar.com/geofencing/overview) — geofences, trips, places, beacons, fraud
+* [Trust](https://radar.com/trust) — SOC 2 Type II, GDPR and CCPA
+* [Introducing Radar's MCP server](https://radar.com/blog/introducing-radars-mcp-server-and-integrations-with-chatgpt-and-claude) — October 14, 2026
+* [Investigating activity with Radar's MCP server](https://radar.com/blog/investigate-suspicious-activity-radar-mcp-server-claude-chatgpt)
+
+**HERE**
+
+* [Truck routing](https://docs.here.com/routing/docs/truck-routing) — vehicle parameters; Vehicle schema v8.153.0
+* [Matrix Routing v8 OpenAPI specification](https://matrix.router.hereapi.com/v8/openapi) — authoritative on modes and size limits
+* [Geofencing API v8 changelog](https://docs.here.com/routing/docs/geofencing-changelog)
+* [Detect speeding with GPS traces](https://docs.here.com/routing/docs/detect-speeding-gps) — Route Matching v8
+* [EV routing](https://docs.here.com/routing/docs/ev-routing)
+* [Tour Planning introduction](https://docs.here.com/tour-planning/docs/introduction-tour-planning)
+* [Certifications and attestations](https://legal.here.com/en/certifications-and-attestations)
+
+**Placematic**
+
+* [HERE vs Radar — commercial comparison](https://placematic.com/compare/here-vs-radar/)
+* [HERE API pricing](https://placematic.com/here-location-services/here-pricing/) — free monthly tiers and pay-as-you-grow
+* [Placematic MCP Server](https://placematic.com/mcp/)
+
+*Radar capabilities, limits and pricing verified December 2026. HERE Vehicle schema verified against Routing v8.153.0; matrix limits against Matrix Routing v8.47.0. Limits and pricing change; verify against primary sources before architecting.*
+
+***
+
+Running Radar today and need commercial routing behind it?
+
+Placematic can issue a HERE evaluation key and help you run the evaluation above on your own routes and fences. [Get a HERE evaluation key](https://placematic.com/here-evaluation-key/).
+
+Placematic — HERE Gold Partner since 2016; Placematic USA LLC is the contracting party.
+
+*HERE and the HERE logo are trademarks of HERE Global B.V. Placematic is an independent company and an official HERE partner. Radar is a trademark of its respective owner. Placematic is not affiliated with Radar.*
