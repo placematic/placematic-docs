@@ -163,7 +163,7 @@ Below roughly ten thousand calls a month, both are effectively free and Google o
 
 **The meters do not translate.** Google bills autocomplete on a session-token model where sessions are used. HERE bills per request. Google prices some products per element, HERE per transaction. **You cannot derive a HERE forecast from a Google invoice.**
 
-One structural difference worth naming: **on HERE, a truck route is a routing request** — same rate and same free allowance as a car route. **On Google, large vehicle routing requires the traffic-aware optimal preference,** which bills above the Compute Routes Essentials rate. Confirm which SKU your traffic lands on before modelling it.
+One structural difference worth naming: **on HERE, a truck route bills like a traffic-aware car route** — the same meter, with 5,000 free transactions a month; only car, bicycle and pedestrian routes without live traffic run on HERE's cheaper meter. **On Google, large vehicle routing requires the traffic-aware optimal preference,** which bills above the Compute Routes Essentials rate. On both platforms, then, a truck route is priced at the traffic-aware level — compare those rates, not the entry rates, and confirm which SKU your traffic lands on before modelling it.
 
 Instrument per-endpoint call counts from your logs first. That is the only input that produces a defensible comparison.
 

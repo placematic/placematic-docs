@@ -199,8 +199,9 @@ What can be said structurally:
 
 * Both platforms bill per request for routing.
 * Both have volume tiers and free bundles. Bundles are per-API and do not pool.
-* **On HERE, a truck route is a routing request.** It draws from the same free allowance and the same rate as a car route. The vehicle profile does not move it to a different meter.
+* **On HERE, a truck route bills like a traffic-aware car route.** Truck routing and time-aware car routing share the same meter: 5,000 free transactions a month, then the same volume bands. HERE also sells a cheaper car, bicycle and pedestrian meter for routes without live traffic (`departureTime=any` or `traffic[mode]=disabled`), with 30,000 free a month; truck routing is not on that meter.
 * **On Google, large vehicle routing requires `routingPreference=TRAFFIC_AWARE_OPTIMAL`,** which bills above the Compute Routes Essentials rate. Confirm the exact SKU your traffic will land on before modelling it.
+* **Net effect:** on both platforms a truck route is priced at the traffic-aware level. Compare the traffic-aware rates, not the entry rates.
 * HERE offers an **asset-based** commercial model in addition to call-volume, priced per tracked vehicle rather than per call. Availability depends on contract tier — confirm before it becomes load-bearing.
 * Google has repriced Maps Platform more than once since 2018. Whether HERE pricing through a partner is contractually more stable is a term in your contract, not a property of the platform.
 
