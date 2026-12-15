@@ -1,0 +1,156 @@
+---
+title: "Fuel Prices — Evaluation Access"
+sidebarTitle: "Fuel Prices (Evaluation)"
+description: "How to use a Placematic evaluation key for the HERE Fuel Prices API — proxy endpoint, X-API-Key authentication, daily caps, and how requests change when you move to production."
+---
+
+# Fuel Prices — Evaluation Access
+
+Placematic evaluation keys for the Fuel Prices API run against our proxy at `fuel.placematic.io`. The proxy mirrors HERE's Fuel Prices API v3 — same paths, same parameters, same response schema — so everything in the [Fuel Prices implementation guide](/guides/fuel-prices) applies unchanged. This page covers the two things that differ during an evaluation: where requests go and how they authenticate.
+
+## Evaluation vs production
+
+| | Evaluation (Placematic proxy) | Production (direct HERE) |
+|---|---|---|
+| Host | `fuel.placematic.io` | `fuel.hereapi.com/v3` |
+| Auth | `X-API-Key` request header | `apiKey` query parameter |
+| Limits | Daily request cap on the key | Per contract |
+
+Moving to production later changes two lines of configuration — the host and the auth style — and nothing else in your integration.
+
+<Info>
+  Evaluation keys carry a daily request cap. When you hit it, the proxy returns `429 RATE_LIMIT_EXCEEDED`. Retrying immediately will not help; the cap resets daily. Evaluation access is for development and testing, not production traffic.
+</Info>
+
+## Your first request
+
+<CodeGroup>
+```bash cURL
+curl -gX GET 'https://fuel.placematic.io/stations?'\
+'in=circle:41.9921,-88.0035;r=5000&'\
+'fuelTypes=-1&'\
+'sort=price:asc&'\
+'limit=50' \
+  -H "X-API-Key: $PLACEMATIC_KEY"
+```
+
+```python Python
+import os, requests
+
+resp = requests.get(
+    "https://fuel.placematic.io/stations",
+    params={
+        "in": "circle:41.9921,-88.0035;r=5000",
+        "fuelTypes": -1,          # All Truck Diesel
+        "sort": "price:asc",
+        "limit": 50,
+    },
+    headers={"X-API-Key": os.environ["PLACEMATIC_KEY"]},
+    timeout=10,
+)
+resp.raise_for_status()
+data = resp.json()
+print(data["total"], len(data["stations"]))
+```
+
+```javascript Node.js
+const params = new URLSearchParams({
+  in: "circle:41.9921,-88.0035;r=5000",
+  fuelTypes: "-1",
+  sort: "price:asc",
+  limit: "50",
+});
+
+const resp = await fetch(
+  `https://fuel.placematic.io/stations?${params}`,
+  { headers: { "X-API-Key": process.env.PLACEMATIC_KEY } }
+);
+if (!resp.ok) throw new Error(`Proxy returned ${resp.status}`);
+const { total, stations } = await resp.json();
+console.log(total, stations.length);
+```
+</CodeGroup>
+
+<Warning>
+  The key travels in the `X-API-Key` request header — not in the query string, and not as a Bearer token. On a production key against `fuel.hereapi.com` authentication switches to the `apiKey` query parameter. Mixing the two styles is the fastest way to a `401`.
+</Warning>
+
+Pass a fuel type in every request (`-1` All Truck Diesel, `-2` All Diesel, `-3` All Petrol) — estimated prices are only returned when the type is specified. For why category aggregates beat enumerating individual grades, and for the US cash-vs-credit trap that silently corrupts price comparisons, see [the implementation guide](/guides/fuel-prices#the-us-cash-versus-credit-trap).
+
+## Quick start: verify the data in 15 minutes
+
+The fastest way to judge the feed is to test it against stations you already know. Five steps, a handful of requests:
+
+**1. Smoke test.** Run the first request above with your own coordinates. You should get HTTP `200` and a JSON body with `total` and a `stations` array. A `401` here means the key or the header name is wrong — fix that before anything else.
+
+**2. Pull up a station you know personally.** Search a small radius around a station whose price you can check — the one near your office, or one you drove past today:
+
+```bash
+curl -H "X-API-Key: $PLACEMATIC_KEY" \
+  "https://fuel.placematic.io/stations?in=circle:YOUR_LAT,YOUR_LNG;r=2000&fuelTypes=-2&returnAllStations=true&limit=10"
+```
+
+Check three things in the response: the station is there, the brand and address match reality, and the price is plausible against the sign. `returnAllStations=true` keeps stations with stale prices in the response, so you see coverage and freshness separately instead of conflated.
+
+**3. Read the `modified` timestamps.** Every price entry carries one — it is the last report time for that price, and it is your freshness measure. Sample ten stations and look at the distribution: same-day timestamps on major networks are the healthy pattern. A price from four days ago is still returned; the timestamp is how you know to discount it.
+
+**4. Pin down the price basis.** At one station that posts cash and credit prices, query the specific IDs (`1` Diesel vs `76` Diesel cash, or `2` Regular vs `78` Regular cash) and confirm which one matches which number on the sign. This is the single most common source of "your data is wrong" conclusions that are actually basis mismatches — settle it on day one.
+
+**5. Run your real comparison.** Pick 20–30 stations you track in your reference feed, query them daily for a week or two within your cap, and compare values and timestamps station by station. That sample answers the questions that matter — coverage, freshness, basis — better than any volume test, and fits comfortably inside the daily cap.
+
+<Info>
+  If a station you expected is missing from step 2, check `returnAllStations` first, then the radius, then the fuel type — in that order. Those three explain nearly every "missing station" report we see during evaluations.
+</Info>
+
+## Corridor search
+
+Corridor requests work through the proxy exactly as documented in the main guide — including the POST variant for long polylines and the 5–20 km `width` constraint:
+
+```bash
+curl -X POST 'https://fuel.placematic.io/stations?fuelTypes=-1&limit=50&sort=price:asc' \
+  -H "X-API-Key: $PLACEMATIC_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "corridor": [
+      { "lat": 35.9940, "lng": -78.8986 },
+      { "lat": 36.0999, "lng": -80.2442 },
+      { "lat": 35.2271, "lng": -80.8431 }
+    ],
+    "width": 5000
+  }'
+```
+
+## Errors by meaning
+
+| Status | On the proxy it means | What to do |
+|---|---|---|
+| `401` / `403` | Invalid or expired evaluation key | Check the header name and the key; retrying will not help |
+| `429 RATE_LIMIT_EXCEEDED` | Daily evaluation cap reached | Resume tomorrow, or talk to us about the cap |
+| `5xx` | Upstream or proxy issue | Safe to retry with backoff; tell us if it persists |
+
+On a production HERE key, `403` means something different — an entitlement failure, because Fuel Prices is licensed separately from Routing and Geocoding. The [implementation guide](/guides/fuel-prices#production-architecture) covers that case.
+
+## Good to know during the evaluation
+
+* Retrieved prices can be held and used within your own systems for up to 30 days.
+* Budget habits for later — caching stations separately from prices, debouncing map queries, corridor reuse — are in the [implementation guide](/guides/fuel-prices#production-architecture). During the evaluation the daily cap does the budgeting for you.
+
+## Moving to production
+
+When the evaluation convinces you, the path is: agreement by e-signature, then a production HERE key within three business days of the last signature. Your code changes the host and the auth style; requests, parameters and response handling stay as they are.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Fuel Prices — Implementation Guide" href="/guides/fuel-prices">
+    Search geometries, fuel type IDs, the cash-vs-credit trap, truck accessibility filtering and production architecture.
+  </Card>
+
+  <Card title="HERE Pricing Explained" href="/getting-started/here-pricing-explained">
+    How transaction and asset-based models differ, and where Fuel Prices sits.
+  </Card>
+</CardGroup>
+
+---
+
+Questions about your evaluation key, the daily cap, or production pricing? [Talk to us](https://placematic.com/contact/).

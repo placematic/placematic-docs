@@ -70,6 +70,7 @@
               "guides/batch-geocoding",
               "guides/points-of-interest",
               "guides/fuel-prices",
+              "guides/fuel-prices-evaluation",
               "guides/maps",
               "guides/here-sdk",
               "guides/positioning",
