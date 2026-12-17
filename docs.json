@@ -65,6 +65,7 @@
               "guides/ev-routing",
               "guides/tour-planning",
               "guides/route-matching",
+              "guides/geofencing",
               "guides/geocoding",
               "guides/reverse-geocoding",
               "guides/batch-geocoding",

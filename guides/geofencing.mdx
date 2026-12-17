@@ -1,0 +1,185 @@
+---
+title: "HERE Geofencing API — Implementation Guide"
+sidebarTitle: "Geofencing"
+description: "Stateless position-against-fence checks with the HERE Geofencing API v8: WKT and Shapefile layer uploads, batch fleet checks, map content layers, and what the API deliberately leaves to you."
+---
+
+# Geofencing
+
+**A geofence check is a question about a position and a boundary: in or out, and by how far. The HERE Geofencing API answers exactly that, statelessly, per request.** What a crossing *means* - arrival, departure, dwell, detention - is state, and state lives on your side, or in HERE Tracking.
+
+**Where you draw the fence decides what the clock says.** The same truck is on time at the property line and late at the dock door. The API will faithfully check whichever boundary you upload; deciding which crossing starts a detention clock is a billing decision, not a parameter.
+
+Everything below is elaboration on those two paragraphs.
+
+## Short verdict
+
+**Use the HERE Geofencing API when positions already flow through your backend and the fences are layers you would rather upload than host** - your own WKT or Shapefile geometry, or HERE Map Content layers such as truck parking that you do not want to source and maintain yourself.
+
+**If you run PostGIS and own your polygons, you may not need a geofencing API at all.** Containment is a spatial index problem, and [Geofencing at Scale](/use-cases/geofencing) makes that argument in full. This page does not contradict it; it covers the cases where hosted fences and HERE's map content earn their place.
+
+**If you want enter, exit, dwell and detention *events* without building a tracking backend, that is HERE Tracking**, not this API. The Geofencing API hands you distances; Tracking keeps per-device state and hands you events.
+
+<Info>
+  **Geofencing is available under asset-based licenses only.** There is no self-service signup and no per-request pricing tier; access runs through HERE account executives and partners. Placematic - HERE Gold Partner since 2016; Placematic USA LLC is the contracting party - issues evaluation keys for it. Billing is per tracked asset, so a vehicle reporting every 30 seconds costs the same as one reporting hourly.
+</Info>
+
+## Checking one position
+
+One GET request, one position, one or more layers:
+
+```bash
+curl 'https://geofencing.hereapi.com/v8/geofence?'\
+'layers=YARD_FENCES&'\
+'in=point:41.8781,-87.6298;r=500&'\
+'apiKey=YOUR_API_KEY'
+```
+
+`in=point:{lat},{lon};r={searchRadius}` defines the position and how far around it to look. The response returns every matching geometry within that radius:
+
+```json
+{
+  "geometries": [
+    {
+      "layerId": "YARD_FENCES",
+      "attributes": { "NAME": "dock-door-14" },
+      "distance": -12.0,
+      "nearestLat": 41.87815,
+      "nearestLon": -87.62975,
+      "geometry": "POLYGON((...))"
+    }
+  ]
+}
+```
+
+**Negative `distance` means the position is inside the fence. Positive means outside, in meters to the nearest edge.** "Approaching the gate" is simply a positive distance that shrinks between two checks - a state you can act on without any extra endpoint.
+
+<Info>
+  Verified December 2026 against HERE's [Get started with Geofencing API v8](https://docs.here.com/routing/docs/get-started-geofencing) documentation. Field names and syntax change; check the current reference before implementing.
+</Info>
+
+## Checking a fleet in one request
+
+GET is for one position. For a fleet, POST a batch:
+
+```bash
+curl -X POST 'https://geofencing.hereapi.com/v8/geofence?in=assetPositions&apiKey=YOUR_API_KEY' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "point": [
+      { "lat": 41.8781, "lon": -87.6298, "layer": "YARD_FENCES", "searchRadius": 500 },
+      { "lat": 41.9012, "lon": -87.6412, "layer": "CUSTOMER_SITES", "searchRadius": 300 }
+    ]
+  }'
+```
+
+Each entry carries its own layer and search radius, so one request can check a mixed fleet against mixed fence sets.
+
+<Warning>
+  **The response does not echo your asset IDs.** Results are identified by `layerId` and the attributes of the matched geometry, not by anything naming the vehicle you asked about. Keep the request order on your side and correlate positionally - and put your own fence identifiers in the layer's attribute columns (below), because those *do* come back.
+
+  Also note HERE stopped supporting GET request lines longer than 8,000 characters in December 2025. Long layer lists and anything fleet-sized belong in POST.
+</Warning>
+
+## Uploading fence layers
+
+Fences live in layers you upload once and query forever:
+
+```bash
+curl -X POST \
+  -H 'Content-Type: multipart/form-data' \
+  -F 'zipfile=@yard_fences.zip' \
+  'https://geofencing.hereapi.com/v8/geofence/upload?layerId=YARD_FENCES&apiKey=YOUR_API_KEY'
+```
+
+The zip contains either a **WKT text file** (a `.txt` or `.csv` with a `WKT` column, coordinates in longitude-latitude order) or a **Shapefile**. A successful upload returns `201` and a `storedTilesCount`.
+
+Rules that bite:
+
+* **One geometry type per layer.** Polygons, polylines, or points - mixing them in one layer is an error, not a warning.
+* **Attribute columns ride along.** `ID`, `NAME`, and any columns you add come back in the `attributes` of every match. This is where `dock-door-14` lives - your join key between a geometry hit and your own data model.
+* **Layers with storage type `updatable` accept adding and modifying individual polygons.** `readonly` layers trade that for retrieval performance and are replaced wholesale. If your yards get repainted - and they do - upload the operational fences as `updatable` and revise fences one at a time instead of re-shipping the layer.
+
+The three-fence pattern for a facility - property line, gate zone, dock doors - is three rows with distinct attributes, so one check tells you which boundary a truck has crossed and which clock that starts. See it live: [three fences, one stop](https://placematic.com/tools/iframe/here-geofencing-en.html).
+
+## Fences you do not have to draw
+
+The API also checks positions against **HERE Map Content layers**: administrative boundaries such as country and postal areas, and POI layers such as truck parking (which gained `CHAIN_ID` and `URL` attributes in April 2026). That turns "the truck stopped somewhere anonymous for 45 minutes" into "the truck is at a truck parking location" without you sourcing or maintaining that geometry.
+
+## Drive-time fences
+
+A radius treats a warehouse like a point; roads do not work that way. HERE's own documented use case: alert a warehouse when an asset is about 15 minutes away, using **isoline polygons computed with Routing API v8** - static ones from typical traffic, or recomputed from live traffic - uploaded as a fence layer.
+
+Compute the isoline once, upload it, check against it forever. The same materialization pattern as [Catchment Area](/guides/catchment-area), applied to arrival alerts.
+
+## What the API deliberately leaves to you
+
+**No state, no events, no webhooks.** Ask about a truck parked at the dock every ten seconds and you get "inside, -12 meters" every ten seconds. Enter and exit are *your* diff between consecutive answers, and boundary debouncing - dwell time or consecutive readings - is your correctness fix, exactly as described in [Geofencing at Scale](/use-cases/geofencing). The payoff of statelessness: nothing to sync, nothing to reconcile, and a check you can replay against historical traces.
+
+**If you want the state machine managed, that is HERE Tracking** - it keeps per-device state and emits enter, exit, dwell and detention events. Use the Geofencing API when you already run a tracking backend; use Tracking when you want the events without building one.
+
+## Common mistakes
+
+**Treating responses as events.** The API reports containment, continuously. Without per-vehicle-per-fence state on your side, you have built a notification storm, not an arrival feed.
+
+**Expecting your asset IDs in the batch response.** Correlate by request order; carry fence identity in layer attributes.
+
+**Mixing geometry types in one layer.** Upload error. Points, lines and polygons are separate layers.
+
+**Drawing a radius where drive time was meant.** A circle around a Chicago facility includes several miles of Lake Michigan. Isolines exist for this.
+
+**Fleet-sized GET requests.** The 8,000-character request line limit is real and enforced. Batch via POST.
+
+**Planning as if signup were self-service.** It is not; licensing is asset-based and runs through account executives and partners. Put the licensing conversation at the start of the timeline, not the end - or start from an evaluation key.
+
+**Deciding the fence placement casually.** Which boundary starts the detention clock decides whether an invoice survives a dispute. That is a conversation with operations and customers, not a GIS default.
+
+## How to verify on your own yard
+
+**One.** Draw three fences on one facility you actually run - property line, gate zone, dock doors - as three WKT rows with distinct `NAME` attributes. Upload as an `updatable` layer; confirm the `storedTilesCount`.
+
+**Two.** Replay one day of real GPS traces through the check endpoint and log every sign change in `distance` per fence.
+
+**Three.** You now have three arrival times per stop. Put them next to your dispatcher's notes and a detention invoice, and ask which crossing your customer contract actually means. The spread between property-line arrival and dock arrival is routinely tens of minutes.
+
+**Four.** Add debouncing - minimum dwell or consecutive readings - and re-run. The difference in event count is the notification storm you just avoided shipping.
+
+## Related documentation
+
+<CardGroup cols={2}>
+  <Card title="Geofencing at Scale" href="/use-cases/geofencing">
+    When you do not need this API: containment as a spatial index problem.
+  </Card>
+
+  <Card title="Vehicle Tracking" href="/use-cases/vehicle-tracking">
+    The ingest architecture these checks sit inside.
+  </Card>
+
+  <Card title="Catchment Area" href="/guides/catchment-area">
+    Drive-time polygons: compute once, materialize, reuse as fences.
+  </Card>
+
+  <Card title="HERE vs Radar" href="/comparisons/here-vs-radar">
+    SDK-first phone geofencing versus backend fence checks, honestly compared.
+  </Card>
+</CardGroup>
+
+Also: [Fleet Routing](/use-cases/fleet-routing) · [ELD Platform](/use-cases/eld-platform) · [Route Matching](/guides/route-matching)
+
+## Sources
+
+**HERE**
+
+* [Introduction to HERE Geofencing API](https://docs.here.com/routing/docs/intro-geofencing) - what it checks, asset-based licensing note, documented use cases including isoline fences
+* [Get started with HERE Geofencing API v8](https://docs.here.com/routing/docs/get-started-geofencing) - endpoint, `in=point` syntax, POST batch body, response fields, distance sign semantics
+* [How to upload a new layer](https://docs.here.com/routing/docs/upload-layer) - WKT and Shapefile upload, one geometry type per layer, `storedTilesCount`
+* [Geofencing API v8 reference overview](https://docs.here.com/routing/reference/api-overview) - GET single-point and POST multi-asset queries, WKT/Shapefile formats, incremental layer management
+* [Working with polygon layers](https://docs.here.com/routing/docs/geofence-polygons-layers) - `updatable` versus `readonly` storage types
+
+*HERE Geofencing documentation verified December 2026. Syntax, limits and licensing terms change; verify against primary sources before implementing.*
+
+***
+
+Want to test fences on your own yard before committing to a license?
+
+Placematic issues HERE evaluation keys and helps teams design the fence layers themselves - including telling you when PostGIS is the better answer. [Get an evaluation key](https://placematic.com/api-key/) or [talk to us](https://placematic.com/contact/).
