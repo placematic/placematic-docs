@@ -66,6 +66,7 @@
               "guides/tour-planning",
               "guides/route-matching",
               "guides/geofencing",
+              "guides/here-tracking",
               "guides/geocoding",
               "guides/reverse-geocoding",
               "guides/batch-geocoding",

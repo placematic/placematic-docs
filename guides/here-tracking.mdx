@@ -1,0 +1,275 @@
+---
+title: "HERE Tracking API - Implementation Guide"
+sidebarTitle: "Tracking"
+description: "Stateful device tracking with the HERE Tracking API: real and virtual devices, single and batch ingestion, device shadows, geofence, dwell, detention, sensor and offline events, output streams and shipments with ETA."
+---
+
+# Tracking
+
+**A position is a dot. Your platform needs to know what happened: the trailer arrived, it is waiting, detention has started, the load is warming up, the tracker went quiet. The HERE Tracking API keeps the state of every device and turns telemetry into those events for you.**
+
+**That is the difference from the [HERE Geofencing API](/guides/geofencing).** Geofencing answers "inside or outside, and how far" per request and remembers nothing. Tracking remembers each device, evaluates every report against the geofences and rules you attached to it, and records the result as events you read over REST or receive in a stream.
+
+Everything below is elaboration on those two paragraphs.
+
+## Short verdict
+
+**Use HERE Tracking when you want enter, exit, dwell, detention, sensor and offline events without building a tracking backend.** Devices or your backend send telemetry; Tracking keeps the reported state, the history (traces) and the events.
+
+**If you already run a tracking backend with your own state machine, you probably need only the stateless [Geofencing API](/guides/geofencing)** - or no API at all if your fences live in PostGIS ([Geofencing at Scale](/use-cases/geofencing)).
+
+**Devices that cannot talk to HERE directly are not a blocker.** ELD units, telematics boxes and devices on another IoT cloud become *virtual devices*: your backend sends their telemetry on their behalf.
+
+<Info>
+  **HERE Tracking is not on HERE's public pay-as-you-go Base Plan.** Placematic - HERE Gold Partner since 2016; Placematic USA LLC is the contracting party - offers it in an asset-based plan: one fixed monthly price per tracked asset, with geofencing, alerts and fleet dashboard access, committed for 12 months. You can evaluate it on your own devices before you commit.
+</Info>
+
+## How the pieces fit
+
+| Object | What it is | Why it matters |
+|---|---|---|
+| **Project and `appId`** | The container your devices, geofences and rules belong to | API calls use project-scoped tokens; virtual devices are identified by `appId` plus your external ID |
+| **Device** | A real device (provisioned and claimed, with a `trackingId`) or a virtual device | Every event and trace hangs off a device or a shipment |
+| **Shadows** | `reported` = latest position, sensor readings and settings; `desired` = configuration the device should use | The desired shadow is how you set the reporting schedule |
+| **Geofences** | `circle`, `polygon` or indoor `poi` | Enter and exit events, plus the anchor for dwell and stock rules |
+| **Rules** | `dwelling`, `detention`, `online`, `utilization`, `stock`, plus shipment rules | Turn state over time into events |
+| **Sensor rules** | Ranges for battery, humidity, pressure, temperature; a threshold for acceleration; attach and tamper | Turn readings into events |
+| **Associations** | The link between a device and a geofence, rule or sensor rule | **Nothing fires until it is associated** |
+| **Shipments** | A journey of segments and locations across trackers and transport modes | ETA, ETD, schedule and estimate-change events |
+
+## Sending telemetry
+
+A real device sends its own data with a device token. A virtual device's data is sent by its owner, with the owner's user access token, the project `appId` and the device's external `id`:
+
+```bash
+curl -X POST 'https://tracking.hereapi.com/v3/' \
+  -H 'Authorization: Bearer USER_ACCESS_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "appId": "YOUR_APP_ID",
+    "id": "trailer-4417",
+    "data": [
+      {
+        "timestamp": 1765900800000,
+        "position": { "lat": 41.8781, "lng": -87.6298, "accuracy": 15 }
+      }
+    ]
+  }'
+```
+
+`timestamp` is milliseconds since the Unix epoch. `position` takes `lat`, `lng`, `accuracy`, `alt` and `altaccuracy`. Devices without a usable GPS fix can send WLAN, cell or Bluetooth LE scans in `scan` instead, and Tracking resolves the position.
+
+**The response to this call carries the device's `desired` shadow.** That is how configuration reaches a device: write it to the desired shadow, and the device picks it up on its next upload.
+
+### Many devices in one request
+
+For a backend relaying a fleet, `POST /v3/batch` takes one flat array, each item carrying its own `id`:
+
+```bash
+curl -X POST 'https://tracking.hereapi.com/v3/batch' \
+  -H 'Authorization: Bearer USER_ACCESS_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "appId": "YOUR_APP_ID",
+    "data": [
+      { "id": "trailer-4417", "timestamp": 1765900800000, "position": { "lat": 41.8781, "lng": -87.6298, "accuracy": 15 } },
+      { "id": "trailer-4418", "timestamp": 1765900805000, "position": { "lat": 41.9012, "lng": -87.6412, "accuracy": 20 } }
+    ]
+  }'
+```
+
+A successful batch returns `204` with no body - so **no desired shadow comes back**. If your virtual devices need configuration, read it from the shadow endpoint on your side instead of expecting it in the batch response. Free-form `payload` per item is capped at 1,000 bytes.
+
+<Warning>
+  **Input streams are Alpha.** HERE also accepts telemetry through a HERE platform catalog stream layer, positioned for large volumes. HERE marks the feature Alpha and says it may change; plan production ingestion on the REST endpoints until that changes.
+</Warning>
+
+## Geofences and rules
+
+Create the fence:
+
+```bash
+curl -X POST 'https://tracking.hereapi.com/geofences/v2' \
+  -H 'Authorization: Bearer PROJECT_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "type": "polygon",
+    "name": "yard-gate",
+    "definition": {
+      "points": [
+        { "lat": 41.8790, "lng": -87.6310 },
+        { "lat": 41.8790, "lng": -87.6290 },
+        { "lat": 41.8775, "lng": -87.6290 },
+        { "lat": 41.8775, "lng": -87.6310 }
+      ]
+    }
+  }'
+```
+
+Polygons take 3 to 500 points and close automatically. Circles take a `center` and a `radius` in meters. The response is `201` with the geofence `id`.
+
+Create the rules. Thresholds are `threshold.durationS`, in seconds (the values below are examples):
+
+```bash
+curl -X POST 'https://tracking.hereapi.com/rules/v4' \
+  -H 'Authorization: Bearer PROJECT_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{ "type": "dwelling", "name": "gate-dwell", "threshold": { "durationS": 1800 } }'
+
+curl -X POST 'https://tracking.hereapi.com/rules/v4' \
+  -H 'Authorization: Bearer PROJECT_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{ "type": "detention", "name": "detention-2h", "threshold": { "durationS": 7200 } }'
+```
+
+Then associate both with the device. **A geofence or rule that is not associated produces nothing:**
+
+```bash
+curl -X PUT 'https://tracking.hereapi.com/associations/v3/TRACKING_ID/geofences/GEOFENCE_ID' \
+  -H 'Authorization: Bearer PROJECT_TOKEN'
+
+curl -X PUT 'https://tracking.hereapi.com/associations/v3/TRACKING_ID/rules/RULE_ID' \
+  -H 'Authorization: Bearer PROJECT_TOKEN'
+```
+
+For virtual devices, HERE's getting-started flow uses the external ID with `?appId=` in place of the tracking ID.
+
+What each rule means, per HERE's definitions:
+
+* **Dwelling** - the device stays inside an associated geofence longer than the threshold. Tied to a geofence.
+* **Detention** - the device stays *stationary* longer than the threshold. **Not tied to a geofence**: the event says the truck stood still, not where.
+* **Online** - the device is offline when it is more than 5 minutes late for the ingestion schedule set in its desired shadow; events fire when it goes offline and when it comes back.
+* **Stock** - attached to a geofence, not a device: events fire when the device count crosses the `maxVolume` (overstock) or `minVolume` (understock) you set.
+* **Utilization** - a device counts as utilized while moving, or stationary for no longer than the threshold.
+
+## Sensor rules
+
+```bash
+curl -X POST 'https://tracking.hereapi.com/sensors/v3' \
+  -H 'Authorization: Bearer PROJECT_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{ "type": "temperature", "name": "reefer-range", "range": { "begin": 2, "end": 8 } }'
+```
+
+* **Battery, humidity, pressure, temperature** take a `range` (`begin` lower than `end`) and emit `BELOW_RANGE`, `IN_RANGE` or `ABOVE_RANGE` on transitions.
+* **Acceleration** takes a `threshold.value` (2 to 100) and emits an event every time a reading is above it.
+* **Attach and tamper** are boolean and emit `FALSE_TO_TRUE` / `TRUE_TO_FALSE`.
+
+Associate the sensor rule with `PUT /associations/v3/{trackingId}/sensors/{sensorRuleId}`. The rule schema does not state the temperature unit; confirm it against HERE's sensor guide before you hard-code a cold-chain range.
+
+## Reading events
+
+Event history per device or shipment:
+
+```bash
+curl 'https://tracking.hereapi.com/events/v3/TRACKING_ID' \
+  -H 'Authorization: Bearer PROJECT_TOKEN'
+```
+
+A dwell event, trimmed to the fields this guide relies on:
+
+```json
+{
+  "eventSource": "dwelling",
+  "eventType": "DWELLING_STARTED",
+  "geofenceId": "GEOFENCE_ID"
+}
+```
+
+The `eventSource` / `eventType` pairs you will see most in fleet work:
+
+| eventSource | eventType |
+|---|---|
+| `geofence` | `INSIDE_GEOFENCE`, `OUTSIDE_GEOFENCE` |
+| `dwelling` | `DWELLING_STARTED`, `DWELLING_ENDED` (carries `geofenceId`) |
+| `detention` | `DETENTION_STARTED`, `DETENTION_ENDED` |
+| `battery`, `humidity`, `pressure`, `temperature` | `BELOW_RANGE`, `IN_RANGE`, `ABOVE_RANGE` |
+| `attach`, `tamper`, `online` | `FALSE_TO_TRUE`, `TRUE_TO_FALSE` |
+| `acceleration` | `EVENT` |
+| `stock` | `OVERSTOCK`, `NORMAL_VOLUME`, `UNDERSTOCK` |
+| `shipmentSchedule` | `SHIPMENT_EARLY`, `SHIPMENT_ON_TIME`, `SHIPMENT_DELAYED` |
+| `shipmentEtaChange` | `SHIPMENT_ESTIMATE_CHANGED` |
+
+### Pushing events to your systems
+
+Instead of polling, Tracking publishes events to the `tc-events` layer of a HERE platform catalog stream, and traces can go to a trace output stream. Dispatch, billing and customer notifications consume from there. Traces are also available over REST per device for a time range.
+
+## Shipments and ETA
+
+A shipment describes a multimodal journey: segments between locations, each segment on a tracker or on a sub-shipment (one level of nesting). Events and traces from the assigned devices roll up to the shipment, and `shipmentId` works much like a `trackingId`.
+
+* **`autoStart: true`** starts the shipment when Tracking receives a ping *inside* the origin location and then one *outside* it. A tracker that is already outside when the shipment is created will not start it by leaving.
+* **Initial ETAs are calculated at creation** when `providedEtd` is set.
+* **Estimates are recalculated** when segment statuses change and when a tracker on an ongoing shipment sends data. For road segments, the remaining duration is measured from the tracker's latest position.
+* **Shipment rules** add schedule events (early, on time, delayed against `before`/`after` tolerances) and estimate-change events when a new ETA or ETD moves by more than your `deviation`.
+
+## Common mistakes
+
+**Creating rules and forgetting associations.** A rule, geofence or sensor rule does nothing until it is associated with a device. Check this first whenever Tracking seems to return no events.
+
+**Treating detention as a geofence event.** Dwell is "inside this fence too long". Detention is "stationary too long", wherever that is. If your contract defines detention at a specific dock, pair the detention event with the dwell or geofence event that tells you where.
+
+**Expecting configuration back from batch ingestion.** Single-device `POST /v3/` returns the desired shadow; `POST /v3/batch` returns `204`. Relay architectures need their own path to device configuration.
+
+**Reading "offline" as "lost".** Offline means late against the schedule in the desired shadow. Set that schedule to what the device actually does, or you will page dispatch every time a tracker sleeps as designed.
+
+**Assuming autoStart fires on the first ping outside the origin.** It needs a ping inside first.
+
+**Hard-coding sensor units.** Check the unit before a reefer range goes to production.
+
+**Building production ingestion on input streams.** They are Alpha. Use them to test volume, not to carry the fleet.
+
+## How to verify on your own fleet
+
+**One.** Pick one facility and three to five trailers. Create a gate geofence, a dwelling rule and a detention rule, and associate all three with every device.
+
+**Two.** Relay one day of real telemetry for those trailers through `POST /v3/batch`, with the original timestamps.
+
+**Three.** Pull `/events/v3` per device and put the `DWELLING_STARTED` and `DETENTION_STARTED` times next to your dispatcher's notes and one detention invoice. Where they disagree, revisit the threshold or the fence before anything else.
+
+**Four.** Set a realistic reporting schedule in one device's desired shadow, stop sending for that device, and confirm you get the offline event - then resume and confirm online.
+
+## Related documentation
+
+<CardGroup cols={2}>
+  <Card title="Geofencing" href="/guides/geofencing">
+    The stateless alternative: in or out and by how far, per request.
+  </Card>
+
+  <Card title="Geofencing at Scale" href="/use-cases/geofencing">
+    When your own spatial index is the better answer.
+  </Card>
+
+  <Card title="Vehicle Tracking" href="/use-cases/vehicle-tracking">
+    Ingest architecture for fleets that report every few seconds.
+  </Card>
+
+  <Card title="ETA Calculation" href="/use-cases/eta-calculation">
+    How ETAs are built and where they drift.
+  </Card>
+</CardGroup>
+
+Also: [ELD Platform](/use-cases/eld-platform) · [Route Matching](/guides/route-matching) · [Positioning](/guides/positioning)
+
+## Sources
+
+**HERE**
+
+* [Introduction to the HERE Tracking API](https://docs.here.com/tracking/docs/here-tracking-api-introduction) - scope: devices, positioning from WLAN, cell and Bluetooth LE, shadows, geofences, rules, streams, shipments
+* [How to use virtual devices](https://docs.here.com/tracking/docs/virtual-devices) - data ingested on the device's behalf by its owner
+* [Send data to the cloud](https://docs.here.com/tracking/docs/getting-started-4-send-data-to-the-cloud) and [Ingests data for multiple devices](https://docs.here.com/tracking/reference/post_v3-batch) - single and batch ingestion, `204` batch response, payload limit
+* [Manage device shadows](https://docs.here.com/tracking/docs/shadows) - reported and desired shadows, desired shadow returned on ingestion
+* [How to ingest telemetry with input streams](https://docs.here.com/tracking/docs/input-streams) - Alpha status
+* [Creates a geofence](https://docs.here.com/tracking/reference/post_geofences-v2), [Creates a rule](https://docs.here.com/tracking/reference/post_rules-v4), [Creates a sensor rule](https://docs.here.com/tracking/reference/post_sensors-v3) - request bodies and thresholds
+* [Creating and managing rules](https://docs.here.com/tracking/docs/rules) and [Generating event data with sensor rules](https://docs.here.com/tracking/docs/sensor-rules) - rule and sensor semantics
+* [Schema](https://docs.here.com/tracking/docs/schemas-main) - `eventSource` and `eventType` values
+* [Enable events in output streams](https://docs.here.com/tracking/docs/events-output-streams) - the `tc-events` layer
+* [Create and manage shipments](https://docs.here.com/tracking/docs/tracking-api-and-shipments) and [Estimate shipment times](https://docs.here.com/tracking/docs/shipment-times) - segments, autoStart, ETA and ETD
+
+*HERE Tracking documentation verified December 2026. Endpoints, limits and licensing terms change; verify against primary sources before implementing.*
+
+***
+
+Want to see the events on your own trailers before committing to a license?
+
+Placematic evaluates HERE Tracking with teams on their own devices and helps set up the fences and rules - including telling you when the stateless Geofencing API is enough. [Get an evaluation key](https://placematic.com/api-key/) or [talk to us](https://placematic.com/contact/).
