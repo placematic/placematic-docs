@@ -3,8 +3,6 @@ title: "Caching Geocoding Results"
 description: "Addresses do not move. Normalization as a cache-hit multiplier, what invalidation actually means here, and the privacy obligation a permanent geocode cache creates."
 ---
 
-# Caching Geocoding Results
-
 Buildings are stationary. This is the entire architectural insight, and most systems ignore it.
 
 Re-geocoding a customer's address on every order is not a small inefficiency. In many production systems it is the single largest line on the location invoice, and it is fixed with a database column.

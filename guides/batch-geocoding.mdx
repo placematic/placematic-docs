@@ -4,8 +4,6 @@ sidebarTitle: "Batch Geocoding"
 description: "Implementing the HERE Batch API v7 job lifecycle — create, start, poll, retrieve, delete — plus concurrency limits, the 204 that is not an error, and why batch is the first thing you should migrate."
 ---
 
-# HERE Batch Geocoding
-
 Batch geocoding is not a bulk endpoint. It is a **job API**, with a lifecycle you must manage.
 
 Teams reach for it expecting `POST /geocode` with an array. They get a job ID, a status URL, and a set of behaviours that look like errors and are not.

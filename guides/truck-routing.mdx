@@ -4,8 +4,6 @@ sidebarTitle: "Truck Routing"
 description: "Implementing HERE truck routing in production — physical constraints, hazmat classes, trap geometry validation, why a valid response can still be an undrivable route, and how the constraint set compares to Google Large Vehicle Routing."
 ---
 
-# HERE Truck Routing
-
 Setting `transportMode=truck` selects the truck routing engine. It does not tell HERE how tall your vehicle is.
 
 Omit the dimensions and you get a route. It returns `200`. It contains a polyline. It may also route a 4.1-metre trailer under a 3.4-metre bridge, and HERE will not warn you, because you did not tell it there was a trailer.

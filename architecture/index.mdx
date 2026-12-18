@@ -3,8 +3,6 @@ title: "Architecture"
 description: "Design decisions that determine whether a location platform survives scale — and why the API call is almost never the thing that matters."
 ---
 
-# Architecture
-
 Nobody's location platform failed because they called the wrong endpoint.
 
 They failed because they called the right endpoint six hundred thousand times a day when one call would have done. Because a cache key omitted a tenant identifier. Because a routing constraint lived in a request builder instead of on a vehicle record, and a refactor dropped it.

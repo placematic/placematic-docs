@@ -3,8 +3,6 @@ title: "Real-Time Vehicle Tracking Architecture"
 description: "Ingesting GPS at scale — why nothing expensive should touch a packet on arrival, stop detection as the unit of work, and the ratio that tells you whether your bill is broken."
 ---
 
-# Real-Time Vehicle Tracking Architecture
-
 The defining constraint of vehicle tracking is that packets arrive whether or not anyone needs them.
 
 A vehicle emits a position every ten seconds. Over a nine-hour shift that is 3,240 packets. Across 200 vehicles, 648,000 per day. Across a thousand vehicles on a five-second interval, over six million.

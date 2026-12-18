@@ -3,8 +3,6 @@ title: "Address Validation and Data Quality"
 description: "Why some of your addresses are wrong, how confidence scores prevent silent corruption, and the normalization step that does more than any API."
 ---
 
-# Address Validation and Data Quality
-
 A geocoder always returns something.
 
 That is the problem. Feed it garbage and it returns a coordinate — plausible, well-formed, and wrong. Persist it without the confidence score and you have converted a guess into a fact that every downstream system now trusts.

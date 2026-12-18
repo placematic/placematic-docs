@@ -3,8 +3,6 @@ title: "Routing System Architecture"
 description: "Designing a production routing platform — the tiers that must not collapse into each other, where the queue belongs, what failover actually means, and how a constraint gets lost."
 ---
 
-# Routing System Architecture
-
 A routing platform is four systems wearing a trench coat.
 
 They have different latency budgets, different failure modes, different cost profiles, and different consumers. Collapsing them into one service is the most common structural mistake in this domain, and it is invisible until the day a dispatcher's page hangs on a ninety-second solve.

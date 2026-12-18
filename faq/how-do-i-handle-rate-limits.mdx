@@ -3,8 +3,6 @@ title: "How do I handle rate limits?"
 description: "429 backs off. 403 never succeeds. Treating them the same generates support tickets and outages."
 ---
 
-# How do I handle rate limits?
-
 **Short answer:** `429` is transient — back off with jitter. `403` is permanent — it means your key lacks entitlement for that API. They are not the same problem and they do not have the same remedy.
 
 ## The table

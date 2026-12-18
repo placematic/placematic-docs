@@ -3,8 +3,6 @@ title: "Geofencing at Scale"
 description: "Geofence entry and exit detection across thousands of zones and vehicles — a spatial index problem, not an API problem, and the two cases where that stops being true."
 ---
 
-# Geofencing at Scale
-
 Start with the conclusion, because it will save you a procurement cycle.
 
 **Geofencing is a spatial index problem. You do not need a mapping API to solve it.** A PostGIS `ST_Contains` against an indexed polygon column, executed in your own database, answers the question in sub-milliseconds and costs nothing per call.
