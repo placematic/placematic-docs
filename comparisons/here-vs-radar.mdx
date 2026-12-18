@@ -45,7 +45,7 @@ flowchart LR
 
 **Radar** is designed around its SDK on iOS, Android and the web. The SDK collects device location, Radar generates geofence, trip and place events server-side, and delivers them to your backend through webhooks and integrations. Pricing follows the same unit: the monthly tracked user (MTU).
 
-**HERE** assumes your positions already arrive at your backend — from an ELD, a telematics unit or your own app. The Geofencing API v8 is a server-side proximity check: you send a position, it answers which of your custom layers it falls in. There is no SDK to ship and no per-user tracking model.
+**HERE** assumes your positions already arrive at your backend — from an ELD, a telematics unit or your own app. The Geofencing API v8 is a server-side proximity check: you send a position, it answers which of your custom layers it falls in. There is no SDK to ship and no per-user tracking model. If you want events rather than raw checks, [HERE Tracking](/guides/here-tracking) keeps per-device state server-side and emits enter, exit, dwell and detention events from the positions your backend sends.
 
 <Warning>
   If your positions come from telematics hardware rather than a phone, check Radar's API reference for its server-side tracking options and how they count toward MTUs before assuming the SDK model fits. Do not assume either way from this page.
@@ -57,7 +57,9 @@ flowchart LR
 | --- | --- | --- |
 | In-app geofencing on consumer or workforce phones | Radar | SDK-first platform; unlimited polygon, circle and isochrone fences; server-side entry, exit and dwell events |
 | Visit detection against a ready-made POI dataset | Radar | Radar Places; HERE has no managed visit-detection product |
-| Managed pickup and delivery trips with live ETA | Radar | Radar Trips: approaching and arrival events, multi-leg. On HERE you build this from Positioning and Route Matching |
+| Managed pickup and delivery trips with live ETA, on phones | Radar | Radar Trips: approaching and arrival events, multi-leg, through the SDK |
+| Shipments with ETA from trackers or telematics | HERE | [HERE Tracking](/guides/here-tracking) shipments: segments across trackers and transport modes, ETA recalculated as trackers report, schedule and ETA-change events |
+| Server-side enter, exit, dwell and detention events on ELD or telematics positions | HERE | [HERE Tracking](/guides/here-tracking): per-device state, geofence, dwell, detention, sensor and offline events, no SDK |
 | Location fraud and spoofing signals | Radar | Radar Fraud; HERE has no equivalent product |
 | Geofence checks on positions your backend already has | HERE | Geofencing API v8: server-side proximity on custom layers, including truck-parking POI layers |
 | Truck routing with dimensions, weight and axle groups | HERE | Radar documents a `truck` travel mode; vehicle parameters are not in its public API reference |
@@ -87,7 +89,7 @@ Radar supports unlimited geofences: polygons from 4 to 2,000 coordinates, circle
 Radar adds products HERE does not offer as managed services:
 
 * **Places** — visit detection against a ready-made POI dataset, without drawing every fence yourself
-* **Trips** — pickup and delivery tracking with live ETA, approaching and arrival events, multi-leg trips
+* **Trips** — pickup and delivery tracking with live ETA, approaching and arrival events, multi-leg trips, through the SDK. The closest HERE product is [HERE Tracking](/guides/here-tracking) shipments, built for trackers and telematics rather than phones
 * **Beacons** — beacon ranging alongside geofences
 * **Fraud** — spoofing, VPN and device-risk signals for location verification and geo-compliance
 
@@ -170,7 +172,7 @@ What can be said structurally:
 * **HERE** via Placematic starts with free monthly tiers — 30,000 geocoding, 5,000 routing, 2,500 matrix and 500 Tour Planning transactions — then pay-as-you-grow rates where volume lowers the rate.
 * **On HERE, a truck route bills like a traffic-aware car route** — the same meter, with 5,000 free transactions a month and the same volume bands. Car, bicycle and pedestrian routes without live traffic run on a cheaper meter with 30,000 free a month; truck routing does not.
 * **HERE geofencing is not part of the pay-as-you-grow Base Plan.** Placematic sets it up as part of a platform agreement.
-* **Per-user versus per-call.** Radar's tracking unit is the monthly tracked user. HERE also offers an asset-based commercial model priced per tracked vehicle; availability depends on contract tier — confirm before it becomes load-bearing.
+* **Per-user versus per-call.** Radar's tracking unit is the monthly tracked user. HERE also offers an asset-based commercial model priced per tracked vehicle; availability depends on contract tier — confirm before it becomes load-bearing. HERE Tracking and HERE Geofencing are sold only in it.
 
 For HERE rates via Placematic, see [HERE API pricing](https://placematic.com/here-location-services/here-pricing/).
 
@@ -208,7 +210,8 @@ Radar and HERE sit at different layers. A common split:
 | Route Match | Route Matching v8 | Speed limits and segment attributes for driven traces |
 | `truck` travel mode | `transportMode=truck` + `vehicle[...]` | HERE units: centimeters and kilograms |
 | Geofences + webhooks | Geofencing API v8 | Server-side; your backend sends positions and acts on matches |
-| Trips | — | No managed equivalent; build on Positioning and Route Matching |
+| Trips | [HERE Tracking](/guides/here-tracking) shipments | Segments, locations and ETA from trackers or your backend; no consumer SDK |
+| Geofence events (entry, exit, dwell) | [HERE Tracking](/guides/here-tracking) | Per-device state server-side; read events over REST or an output stream |
 | Places (visit detection) | — | No managed equivalent |
 | Fraud | — | No equivalent |
 
@@ -267,19 +270,24 @@ On HERE, declare `height: 410` (4.1 m, in centimeters). On Radar, use the `truck
 * You need EV routing with charging along the route
 * You optimize jobs across a fleet under capacity and time-window constraints
 * Your positions already arrive server-side from ELDs or telematics, and you need geofence checks on them
+* You want enter, exit, dwell and detention events from trackers or telematics without building the state machine ([HERE Tracking](/guides/here-tracking))
 * You want to start on free monthly tiers rather than an annual commitment
 
 ## Choose Radar when
 
 * Your locations come from consumer or workforce phones and the SDK layer is the hard part
 * You need visit detection against a ready-made POI dataset
-* You need managed pickup and delivery trips with live ETA and arrival events
+* You need managed pickup and delivery trips with live ETA and arrival events on consumer or workforce phones
 * You need location fraud or spoofing signals
 * Routing is secondary and a travel mode without a vehicle profile is enough
 
 ## Related documentation
 
 <CardGroup cols={2}>
+  <Card title="HERE Tracking" href="/guides/here-tracking">
+    Server-side device state and geofence, dwell and detention events for fleets.
+  </Card>
+
   <Card title="Truck Routing" href="/guides/truck-routing">
     Constraints, units, and the trap geometry that proves they apply.
   </Card>

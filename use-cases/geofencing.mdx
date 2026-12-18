@@ -161,7 +161,7 @@ Boundary jitter is the defect that gets geofencing systems distrusted. A driver 
 
 **PostGIS is the answer for most teams.** Mature, free, indexed, and it runs where your data already lives. This page is largely an argument for it.
 
-**Managed geofencing services** — AWS Location Service, HERE Tracking, Google's Geofencing API on Android — handle transition detection, debouncing, and event delivery. Worth evaluating if you have no spatial database and no appetite to run one. You are paying for the state machine and the plumbing, not for the geometry test. Read the pricing model carefully: some bill per position evaluated, which reintroduces the problem this page describes.
+**Managed geofencing services** — AWS Location Service, [HERE Tracking](/guides/here-tracking), Google's Geofencing API on Android — handle transition detection, debouncing, and event delivery. Worth evaluating if you have no spatial database and no appetite to run one. You are paying for the state machine and the plumbing, not for the geometry test. Read the pricing model carefully: some bill per position evaluated, which reintroduces the problem this page describes.
 
 **On-device geofencing** — iOS and Android both support it natively, with radio-assisted transition detection that consumes less battery than continuous GPS. If your geofences are few, static, and known to the device, this is strictly better than server-side detection: lower latency, lower battery, zero backend cost. It does not scale to two thousand zones per device.
 
@@ -181,12 +181,12 @@ Boundary jitter is the defect that gets geofencing systems distrusted. A driver 
   <Card title="Delivery Zones" href="/use-cases/delivery-zones">
     The same materialization pattern, applied to serviceability.
   </Card>
-  <Card title="Reverse Geocoding" href="/guides/reverse-geocoding">
-    Labelling events, once, for the humans who read them.
+  <Card title="HERE Tracking" href="/guides/here-tracking">
+    The managed state machine: enter, exit, dwell and detention events per device.
   </Card>
 </CardGroup>
 
-Also: [Fleet Routing](/use-cases/fleet-routing) · [Reducing Google Maps Costs](/use-cases/reducing-google-maps-costs)
+Also: [Reverse Geocoding](/guides/reverse-geocoding) · [Fleet Routing](/use-cases/fleet-routing) · [Reducing Google Maps Costs](/use-cases/reducing-google-maps-costs)
 
 ## HERE documentation
 

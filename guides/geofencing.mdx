@@ -18,7 +18,7 @@ Everything below is elaboration on those two paragraphs.
 
 **If you run PostGIS and own your polygons, you may not need a geofencing API at all.** Containment is a spatial index problem, and [Geofencing at Scale](/use-cases/geofencing) makes that argument in full. This page does not contradict it; it covers the cases where hosted fences and HERE's map content earn their place.
 
-**If you want enter, exit, dwell and detention *events* without building a tracking backend, that is HERE Tracking**, not this API. The Geofencing API hands you distances; Tracking keeps per-device state and hands you events.
+**If you want enter, exit, dwell and detention *events* without building a tracking backend, that is [HERE Tracking](/guides/here-tracking)**, not this API. The Geofencing API hands you distances; Tracking keeps per-device state and hands you events.
 
 <Info>
   **Geofencing is available under asset-based licenses only.** There is no self-service signup and no per-request pricing tier; access runs through HERE account executives and partners. Placematic - HERE Gold Partner since 2016; Placematic USA LLC is the contracting party - issues evaluation keys for it. Billing is per tracked asset, so a vehicle reporting every 30 seconds costs the same as one reporting hourly.
@@ -116,7 +116,7 @@ Compute the isoline once, upload it, check against it forever. The same material
 
 **No state, no events, no webhooks.** Ask about a truck parked at the dock every ten seconds and you get "inside, -12 meters" every ten seconds. Enter and exit are *your* diff between consecutive answers, and boundary debouncing - dwell time or consecutive readings - is your correctness fix, exactly as described in [Geofencing at Scale](/use-cases/geofencing). The payoff of statelessness: nothing to sync, nothing to reconcile, and a check you can replay against historical traces.
 
-**If you want the state machine managed, that is HERE Tracking** - it keeps per-device state and emits enter, exit, dwell and detention events. Use the Geofencing API when you already run a tracking backend; use Tracking when you want the events without building one.
+**If you want the state machine managed, that is [HERE Tracking](/guides/here-tracking)** - it keeps per-device state and emits enter, exit, dwell and detention events. Use the Geofencing API when you already run a tracking backend; use Tracking when you want the events without building one.
 
 ## Common mistakes
 
@@ -155,8 +155,8 @@ Compute the isoline once, upload it, check against it forever. The same material
     The ingest architecture these checks sit inside.
   </Card>
 
-  <Card title="Catchment Area" href="/guides/catchment-area">
-    Drive-time polygons: compute once, materialize, reuse as fences.
+  <Card title="HERE Tracking" href="/guides/here-tracking">
+    The stateful option: per-device state and enter, exit, dwell and detention events.
   </Card>
 
   <Card title="HERE vs Radar" href="/comparisons/here-vs-radar">
@@ -164,7 +164,7 @@ Compute the isoline once, upload it, check against it forever. The same material
   </Card>
 </CardGroup>
 
-Also: [Fleet Routing](/use-cases/fleet-routing) · [ELD Platform](/use-cases/eld-platform) · [Route Matching](/guides/route-matching)
+Also: [Catchment Area](/guides/catchment-area) · [Fleet Routing](/use-cases/fleet-routing) · [ELD Platform](/use-cases/eld-platform) · [Route Matching](/guides/route-matching)
 
 ## Sources
 
