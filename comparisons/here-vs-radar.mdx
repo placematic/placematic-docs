@@ -45,7 +45,7 @@ flowchart LR
 
 **Radar** is designed around its SDK on iOS, Android and the web. The SDK collects device location, Radar generates geofence, trip and place events server-side, and delivers them to your backend through webhooks and integrations. Pricing follows the same unit: the monthly tracked user (MTU).
 
-**HERE** assumes your positions already arrive at your backend — from an ELD, a telematics unit or your own app. The Geofencing API v8 is a server-side proximity check: you send a position, it answers which of your custom layers it falls in. There is no SDK to ship and no per-user tracking model. If you want events rather than raw checks, [HERE Tracking](/guides/here-tracking) keeps per-device state server-side and emits enter, exit, dwell and detention events from the positions your backend sends.
+**HERE** assumes your positions already arrive at your backend — from an ELD, a telematics unit or your own app. The [Geofencing API v8](/guides/geofencing) is a server-side proximity check: you send a position, it answers which of your custom layers it falls in. There is no SDK to ship and no per-user tracking model. If you want events rather than raw checks, [HERE Tracking](/guides/here-tracking) keeps per-device state server-side and emits enter, exit, dwell and detention events from the positions your backend sends.
 
 <Warning>
   If your positions come from telematics hardware rather than a phone, check Radar's API reference for its server-side tracking options and how they count toward MTUs before assuming the SDK model fits. Do not assume either way from this page.
@@ -61,7 +61,7 @@ flowchart LR
 | Shipments with ETA from trackers or telematics | HERE | [HERE Tracking](/guides/here-tracking) shipments: segments across trackers and transport modes, ETA recalculated as trackers report, schedule and ETA-change events |
 | Server-side enter, exit, dwell and detention events on ELD or telematics positions | HERE | [HERE Tracking](/guides/here-tracking): per-device state, geofence, dwell, detention, sensor and offline events, no SDK |
 | Location fraud and spoofing signals | Radar | Radar Fraud; HERE has no equivalent product |
-| Geofence checks on positions your backend already has | HERE | Geofencing API v8: server-side proximity on custom layers, including truck-parking POI layers |
+| Geofence checks on positions your backend already has | HERE | [Geofencing API v8](/guides/geofencing): server-side proximity on custom layers, including truck-parking POI layers |
 | Truck routing with dimensions, weight and axle groups | HERE | Radar documents a `truck` travel mode; vehicle parameters are not in its public API reference |
 | Toll cost for the described vehicle | HERE | Radar documents `avoid=tolls`; toll amounts are not documented |
 | HazMat cargo and ADR tunnel category | HERE | `shippedHazardousGoods` and `tunnelCategory` are native parameters; not documented by Radar |
@@ -286,6 +286,10 @@ On HERE, declare `height: 410` (4.1 m, in centimeters). On Radar, use the `truck
 <CardGroup cols={2}>
   <Card title="HERE Tracking" href="/guides/here-tracking">
     Server-side device state and geofence, dwell and detention events for fleets.
+  </Card>
+
+  <Card title="Geofencing" href="/guides/geofencing">
+    Stateless fence checks: WKT and Shapefile layers, batch fleet queries, map-content fences.
   </Card>
 
   <Card title="Truck Routing" href="/guides/truck-routing">

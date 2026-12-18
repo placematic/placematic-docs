@@ -163,6 +163,8 @@ Boundary jitter is the defect that gets geofencing systems distrusted. A driver 
 
 **Managed geofencing services** — AWS Location Service, [HERE Tracking](/guides/here-tracking), Google's Geofencing API on Android — handle transition detection, debouncing, and event delivery. Worth evaluating if you have no spatial database and no appetite to run one. You are paying for the state machine and the plumbing, not for the geometry test. Read the pricing model carefully: some bill per position evaluated, which reintroduces the problem this page describes.
 
+**Hosted fence layers without the state machine** - the [HERE Geofencing API](/guides/geofencing) sits between PostGIS and a managed service: stateless in/out checks against layers you upload in WKT or Shapefile, or against HERE map content such as truck parking. Relevant when you want hosted fences or map-content fences without running a spatial database; access and licensing are on the [product page](https://placematic.com/here-location-services/geofencing-api/).
+
 **On-device geofencing** — iOS and Android both support it natively, with radio-assisted transition detection that consumes less battery than continuous GPS. If your geofences are few, static, and known to the device, this is strictly better than server-side detection: lower latency, lower battery, zero backend cost. It does not scale to two thousand zones per device.
 
 **H3 or S2 cell indexing** instead of polygon containment. Precompute the set of cells covering each zone. Detection becomes a hash lookup on the vehicle's current cell. Extremely fast, approximate at boundaries, and the approximation is tunable by resolution. A good fit when you have very many zones and tolerate boundary fuzziness.
@@ -183,6 +185,9 @@ Boundary jitter is the defect that gets geofencing systems distrusted. A driver 
   </Card>
   <Card title="HERE Tracking" href="/guides/here-tracking">
     The managed state machine: enter, exit, dwell and detention events per device.
+  </Card>
+  <Card title="HERE Geofencing API" href="/guides/geofencing">
+    Hosted fence layers and map-content fences - when the API earns its place.
   </Card>
 </CardGroup>
 
