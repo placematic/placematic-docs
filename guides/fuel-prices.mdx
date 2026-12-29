@@ -33,30 +33,44 @@ HERE's reference documentation lists every parameter and all 97 fuel type IDs. T
 * **EV charging stops.** Different product entirely. See [EV Routing](/guides/ev-routing).
 * **General POI discovery.** If you want every amenity at a truck stop, that is [Geocoding & Search](/guides/geocoding), not this.
 
+## Evaluation vs production
+
+Placematic evaluation keys run against our Fuel Prices proxy. The request shape is identical to HERE's Fuel Prices API v3 — only the host and the authentication differ, so moving to production later changes two lines of configuration and nothing else.
+
+| | Evaluation (Placematic proxy) | Production (direct HERE) |
+|---|---|---|
+| Host | `fuel.placematic.io` | `fuel.hereapi.com/v3` |
+| Auth | `X-API-Key` request header | `apiKey` query parameter |
+| Limits | 100 requests per evaluation key in total (not per day), valid 90 days | Per contract |
+
+<Info>
+  An evaluation key includes 100 requests in total, valid for 90 days; the limit does not reset. When it is used up, the proxy returns `429 RATE_LIMIT_EXCEEDED` — retrying will not help. Requests the API rejects (`4xx`) do not count toward the limit.
+</Info>
+
 ## Your first request
 
 <CodeGroup>
 ```bash cURL
-curl -gX GET 'https://fuel.hereapi.com/v3/stations?'\
+curl -gX GET 'https://fuel.placematic.io/stations?'\
 'in=circle:41.9921,-88.0035;r=5000&'\
-'fuelTypes=-1&'\
+'fuelTypes=1&'\
 'sort=price:asc&'\
 'limit=50' \
-  -H "Authorization: Bearer $HERE_TOKEN"
+  -H "X-API-Key: $PLACEMATIC_KEY"
 ```
 
 ```python Python
 import os, requests
 
 resp = requests.get(
-    "https://fuel.hereapi.com/v3/stations",
+    "https://fuel.placematic.io/stations",
     params={
         "in": "circle:41.9921,-88.0035;r=5000",
-        "fuelTypes": -1,          # All Truck Diesel
+        "fuelTypes": 1,           # Diesel (price sort needs a single fuel type)
         "sort": "price:asc",
         "limit": 50,
     },
-    headers={"Authorization": f"Bearer {os.environ['HERE_TOKEN']}"},
+    headers={"X-API-Key": os.environ["PLACEMATIC_KEY"]},
     timeout=10,
 )
 resp.raise_for_status()
@@ -67,30 +81,34 @@ print(data["total"], len(data["stations"]))
 ```javascript Node.js
 const params = new URLSearchParams({
   in: "circle:41.9921,-88.0035;r=5000",
-  fuelTypes: "-1",
+  fuelTypes: "1",
   sort: "price:asc",
   limit: "50",
 });
 
 const resp = await fetch(
-  `https://fuel.hereapi.com/v3/stations?${params}`,
-  { headers: { Authorization: `Bearer ${process.env.HERE_TOKEN}` } }
+  `https://fuel.placematic.io/stations?${params}`,
+  { headers: { "X-API-Key": process.env.PLACEMATIC_KEY } }
 );
-if (!resp.ok) throw new Error(`HERE returned ${resp.status}`);
+if (!resp.ok) throw new Error(`Proxy returned ${resp.status}`);
 const { total, stations } = await resp.json();
 console.log(total, stations.length);
 ```
 </CodeGroup>
 
+<Note>
+  Sorting by price works only with a single fuel type ID, such as `1` Diesel or `2` Regular. With a category (`-1` All Truck Diesel, `-2` All Diesel, `-3` All Petrol) the API returns `400` ("Sorting by price when several fuel types are specified is not supported"), so drop `sort=price:asc` when you query a category.
+</Note>
+
 <Info>
-  This endpoint documents Bearer token authentication, not the `apiKey` query parameter you may be using on Routing or Geocoding. If you are reusing credential-handling code from another HERE API, check this before you debug anything else. See [Authentication](/getting-started/authentication).
+  Your Placematic evaluation key goes in the `X-API-Key` request header — not in the query string, and not as a Bearer token. If you are reusing credential-handling code from another HERE API, check this before you debug anything else. On a production key against `fuel.hereapi.com`, authentication switches to the `apiKey` query parameter. See [Authentication](/getting-started/authentication).
 </Info>
 
 ## Key concepts
 
 **`in` accepts three geometries, and they are not interchangeable.** A circle (`circle:{lat},{lng};r={meters}`), a bounding box (`bbox:{west},{south},{east},{north}`), or a corridor (`corridor:{flexiblePolyline};r={meters}`). Circle for "near the driver". Bbox for a map viewport. Corridor for a planned route.
 
-**Fuel type IDs are the API's real interface.** There are 97 of them plus 8 negative category aggregates. The negative values are what you usually want: `-1` is All Truck Diesel, `-2` All Diesel, `-3` All Petrol. Querying `-1` rather than enumerating `1,11,32,55` saves you from missing a grade a brand happens to report differently.
+**Fuel type IDs are the API's real interface.** There are 97 of them plus 8 negative category aggregates. The negative values are what you usually want: `-1` is All Truck Diesel, `-2` All Diesel, `-3` All Petrol. Querying `-1` rather than enumerating `1,11,32,55` saves you from missing a grade a brand happens to report differently. Pass a fuel type in every request — estimated prices are only returned when the type is specified.
 
 **Accessibility is returned, not filtered.** Each station carries `stationDetails.accessibilities` with values like *Suitable for cars*, *Suitable for medium trucks*, *Suitable for large trucks*. There is no server-side parameter for it. You over-fetch and filter client-side, which has consequences for pagination — see below.
 
@@ -127,14 +145,14 @@ For a fleet paying by card, the credit-side IDs are the honest comparison. For a
 
 ## Corridor search: use POST
 
-The `corridor:` value in `in` is a Flexible Polyline in a query string. A real interstate leg encodes to a string long enough to exceed URL length limits in browsers and some proxies, and the request dies before it reaches HERE.
+The `corridor:` value in `in` is a Flexible Polyline in a query string. A real interstate leg encodes to a string long enough to exceed URL length limits in browsers and some proxies, and the request dies before it reaches the API.
 
 There is a second endpoint at the same path that takes the corridor in the request body:
 
 <CodeGroup>
 ```bash cURL
-curl -X POST 'https://fuel.hereapi.com/v3/stations?fuelTypes=-1&limit=50&sort=price:asc' \
-  -H "Authorization: Bearer $HERE_TOKEN" \
+curl -X POST 'https://fuel.placematic.io/stations?fuelTypes=1&limit=50&sort=price:asc' \
+  -H "X-API-Key: $PLACEMATIC_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
     "corridor": [
@@ -150,8 +168,8 @@ curl -X POST 'https://fuel.hereapi.com/v3/stations?fuelTypes=-1&limit=50&sort=pr
 import os, requests
 
 resp = requests.post(
-    "https://fuel.hereapi.com/v3/stations",
-    params={"fuelTypes": -1, "limit": 50, "sort": "price:asc"},
+    "https://fuel.placematic.io/stations",
+    params={"fuelTypes": 1, "limit": 50, "sort": "price:asc"},
     json={
         "corridor": [
             {"lat": 35.9940, "lng": -78.8986},
@@ -160,7 +178,7 @@ resp = requests.post(
         ],
         "width": 5000,
     },
-    headers={"Authorization": f"Bearer {os.environ['HERE_TOKEN']}"},
+    headers={"X-API-Key": os.environ["PLACEMATIC_KEY"]},
     timeout=20,
 )
 resp.raise_for_status()
@@ -168,7 +186,7 @@ print(resp.json()["total"])
 ```
 </CodeGroup>
 
-Note the constraint on `width`: **minimum 5000 metres, maximum 20000**, default 5000. You cannot ask for a tight 500-metre corridor. The narrowest search HERE will run is 5 km either side of the line, so every corridor result needs detour filtering on your side regardless of how precise your polyline is.
+Note the constraint on `width`: **minimum 5000 metres, maximum 20000**, default 5000. You cannot ask for a tight 500-metre corridor. The narrowest search the API will run is 5 km either side of the line, so every corridor result needs detour filtering on your side regardless of how precise your polyline is.
 
 Query parameters stay in the query string on the POST. Only `corridor` and `width` move to the body.
 
@@ -197,13 +215,13 @@ Steps 2 and 3 are where the useful product is. Step 1 is a data call anyone can 
 
 **Use the count endpoint for coverage checks.** There is a dedicated stations-count resource. Use it when you want to know whether an area has data at all, rather than pulling 50 full station objects to find out.
 
-**Handle `403` as an entitlement failure.** Fuel Prices is licensed separately from Routing and Geocoding. A key that works everywhere else will return `403` here if the product is not on your contract. Retrying will not help.
+**Handle errors by meaning.** On the Placematic proxy, `401` means an invalid or missing key and `429 RATE_LIMIT_EXCEEDED` means the 100-request evaluation limit is used up — neither is fixed by retrying. On a production HERE key, `403` is an entitlement failure: Fuel Prices is licensed separately from Routing and Geocoding, and a key that works everywhere else will return `403` here if the product is not on your contract.
 
 **Set `X-Request-Id`.** The API accepts a caller-supplied trace token. Set it to something you can correlate with your own logs before you need it at 3am.
 
 ## Cost and usage considerations
 
-Each search is one billable transaction. Fuel Prices meters independently of Routing, Geocoding, and tiles.
+Each search is one billable transaction. Fuel Prices meters independently of Routing, Geocoding, and tiles. During the evaluation the 100-request limit does the budgeting for you; the habits below matter the day you move to production.
 
 Where teams overspend:
 
@@ -228,9 +246,9 @@ See [HERE Pricing Explained](/getting-started/here-pricing-explained) for how tr
 
 **Filtering accessibility before pagination.** `limit=50` returns 50 stations, not 50 truck-accessible ones. Page until you have candidates, not until you have rows.
 
-**Reusing `apiKey` query auth from another HERE API.** This endpoint documents Bearer tokens.
+**Putting the key in the wrong place.** On the proxy the key travels in the `X-API-Key` header; on a production HERE key it is the `apiKey` query parameter. Mixing the two styles is the fastest way to a `401`.
 
-**Retrying a `403`.** Patient, well-engineered, permanently futile.
+**Retrying a `429`.** The evaluation limit does not reset. Patient, well-engineered, permanently futile.
 
 ## Best practices
 
@@ -246,7 +264,7 @@ See [HERE Pricing Explained](/getting-started/here-pricing-explained) for how tr
 
 ## API reference
 
-Complete parameter tables, the full 97-entry fuel type list, and response schemas are maintained by HERE:
+Complete parameter tables, the full 97-entry fuel type list, and response schemas are maintained by HERE and apply unchanged through the Placematic proxy:
 
 * [Fuel Prices API v3 — stations search](https://docs.here.com/fuel-prices/reference/fuelstationssearch)
 * [Fuel Prices API v3 — corridor search (POST)](https://docs.here.com/fuel-prices/reference/fuelstationscorridorsearch)
