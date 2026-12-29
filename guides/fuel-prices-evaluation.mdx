@@ -4,6 +4,8 @@ sidebarTitle: "Fuel Prices (Evaluation)"
 description: "How to use a Placematic evaluation key for the HERE Fuel Prices API — proxy endpoint, X-API-Key authentication, the 100-request evaluation limit, and how requests change when you move to production."
 ---
 
+# Fuel Prices — Evaluation Access
+
 Placematic evaluation keys for the Fuel Prices API run against our proxy at `fuel.placematic.io`. The proxy mirrors HERE's Fuel Prices API v3 — same paths, same parameters, same response schema — so everything in the [Fuel Prices implementation guide](/guides/fuel-prices) applies unchanged. This page covers the two things that differ during an evaluation: where requests go and how they authenticate.
 
 ## Evaluation vs production
@@ -111,11 +113,12 @@ Once you know the HERE IDs of the stations you care about (the `id` of each stat
 
 ```bash
 curl -G 'https://fuel.placematic.io/stations/bulk' \
-  --data-urlencode 'ids=1099721199,1099721200,1099721201' \
+  --data-urlencode 'ids=840dp3qv-7ae1b2ec807241fee2753c4e3021cfb8,840dp3qv-38cb6f4f8f91ab295ff4876d15293446' \
   -H "X-API-Key: $PLACEMATIC_KEY"
 ```
 
-* `ids` — comma-separated station IDs, at most 50 per request. Unknown IDs are skipped, and the response order may differ from the request order.
+* `ids` — comma-separated station IDs exactly as returned in the `id` field of a search response (US IDs look like `840dp3qv-7ae1b2ec…`), at most 50 per request. Unknown IDs are skipped, and the response order may differ from the request order.
+* The response returns the current price of every fuel type the station reports, each with its own `modified` timestamp.
 * `content=all` returns static station data along with prices; the default `dynamic` returns prices only.
 * On the proxy, one bulk request counts as one request toward the evaluation limit.
 
