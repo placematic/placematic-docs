@@ -4,8 +4,6 @@ sidebarTitle: "Fuel Prices (Evaluation)"
 description: "How to use a Placematic evaluation key for the HERE Fuel Prices API — proxy endpoint, X-API-Key authentication, the 100-request evaluation limit, and how requests change when you move to production."
 ---
 
-# Fuel Prices — Evaluation Access
-
 Placematic evaluation keys for the Fuel Prices API run against our proxy at `fuel.placematic.io`. The proxy mirrors HERE's Fuel Prices API v3 — same paths, same parameters, same response schema — so everything in the [Fuel Prices implementation guide](/guides/fuel-prices) applies unchanged. This page covers the two things that differ during an evaluation: where requests go and how they authenticate.
 
 ## Evaluation vs production
@@ -120,7 +118,7 @@ curl -G 'https://fuel.placematic.io/stations/bulk' \
 * `ids` — comma-separated station IDs exactly as returned in the `id` field of a search response (US IDs look like `840dp3qv-7ae1b2ec…`), at most 50 per request. Unknown IDs are skipped, and the response order may differ from the request order.
 * The response returns the current price of every fuel type the station reports, each with its own `modified` timestamp.
 * `content=all` returns static station data along with prices; the default `dynamic` returns prices only.
-* On the proxy, one bulk request counts as one request toward the evaluation limit.
+* One bulk request counts as one request, however many IDs it carries: one request toward the evaluation limit on the proxy, and one billable Fuel Prices transaction in production.
 
 This is the pattern for a fixed list of stations — truck stops on your network, a fleet's preferred fuel partners: search once to map your locations to HERE station IDs, store the IDs, then refresh prices by ID.
 
